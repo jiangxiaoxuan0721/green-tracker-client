@@ -19,7 +19,17 @@
 ```bash
 ./packaging/build.sh                  # 全部产物
 VERSION=1.2.3 ./packaging/build.sh    # 指定版本
+./packaging/build.sh --ref v2026.1009 # 从指定 git ref 导出源码
 ```
+
+构建有两条护栏，保证产物能在 git 里找到对应提交：
+
+- **工作区必须干净**：存在未提交的源码改动会直接拒绝构建（`tests/`、`doc/` 不进包，不计入）。
+  确认无影响时加 `--allow-dirty` 绕过。
+- **源码从 git 导出**：用 `git archive <ref>` 取源码，默认是 `v<版本>`（没有则 `HEAD`），
+  因此 `.env`、`dist/`、`__pycache__` 等未入库文件不会误进包。
+
+所以发版顺序是：提交 → 推送 → 打 tag → 构建 → 上传。
 
 ## 安装做了什么
 

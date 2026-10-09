@@ -10,6 +10,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 DEB_TEMPLATE="$SCRIPT_DIR/deb"
 DIST_DIR="$REPO_ROOT/dist"
+# 由 build.sh 传入（git archive 导出的源码树），单独运行时用仓库根目录
+SOURCE_DIR="${SOURCE_DIR:-$REPO_ROOT}"
 
 VERSION="${VERSION:-}"
 if [[ -z "$VERSION" ]]; then
@@ -25,7 +27,7 @@ mkdir -p "$STAGE/opt/$APP_NAME" "$STAGE/DEBIAN"
 echo "==> 版本: $VERSION"
 
 # 应用文件（排除测试、过程文档、缓存与本机 .env）
-tar -C "$REPO_ROOT" \
+tar -C "$SOURCE_DIR" \
     --exclude=./.git --exclude=./tests --exclude=./doc \
     --exclude=./dist --exclude=./build --exclude=./.pytest_cache \
     --exclude=./.venv --exclude=./.cache --exclude=./.env \
