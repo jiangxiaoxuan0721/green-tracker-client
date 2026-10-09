@@ -150,6 +150,55 @@ class TestUploadFileData:
         assert captured["data"]["altitude_m"] == 12.5
         assert "location_geom" not in captured["data"]
 
-        filename, content = captured["files"]["file"]
+        filename, content, content_type = captured["files"]["file"]
         assert filename == "a.jpg"
         assert content == b"abc"
+        assert content_type == "image/jpeg"
+
+    def test_unknown_extension_falls_back_to_octet_stream(self, tmp_path, monkeypatch):
+        file_path = tmp_path / "a.bin"
+        file_path.write_bytes(b"abc")
+        captured = {}
+
+        def fake_post(url, headers=None, files=None, data=None, **kwargs):
+            captured.update(files=files)
+            return DummyResponse(json_data={"ok": 1})
+
+        monkeypatch.setattr(uf, "requests", SimpleNamespace(post=fake_post))
+        monkeypatch.setenv("API_BASE_URL", "http://server")
+        monkeypatch.setenv("SECRET_KEY", "key-abc")
+
+        uf.upload_file_data(str(file_path), "sess-1", "rgb")
+        assert captured["files"]["file"][2] == "application/octet-stream"
+
+    def test_503_is_retried_then_raises_with_detail(self, tmp_path, monkeypatch):
+        file_path = tmp_path / "a.jpg"
+        file_path.write_bytes(b"abc")
+        calls = []
+
+        def fake_post(url, headers=None, files=None, data=None, **kwargs):
+            calls.append(url)
+            return DummyResponse(status_code=503, text="对象存储服务不可用: minio down")
+
+        monkeypatch.setattr(uf, "requests", SimpleNamespace(post=fake_post))
+        monkeypatch.setattr(uf.time, "sleep", lambda *_: None)
+        monkeypatch.setenv("API_BASE_URL", "http://server")
+        monkeypatch.setenv("SECRET_KEY", "key-abc")
+
+        with pytest.raises(RuntimeError, match="对象存储服务不可用"):
+            uf.upload_file_data(str(file_path), "sess-1", "rgb")
+        assert len(calls) == uf.MAX_ATTEMPTS
+
+    def test_500_raises_with_server_detail(self, tmp_path, monkeypatch):
+        file_path = tmp_path / "a.jpg"
+        file_path.write_bytes(b"abc")
+
+        def fake_post(url, headers=None, files=None, data=None, **kwargs):
+            return DummyResponse(status_code=500, json_data={"detail": "boom"})
+
+        monkeypatch.setattr(uf, "requests", SimpleNamespace(post=fake_post))
+        monkeypatch.setenv("API_BASE_URL", "http://server")
+        monkeypatch.setenv("SECRET_KEY", "key-abc")
+
+        with pytest.raises(RuntimeError, match="HTTP 500: boom"):
+            uf.upload_file_data(str(file_path), "sess-1", "rgb")
