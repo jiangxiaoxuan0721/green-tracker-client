@@ -19,6 +19,7 @@ PING_TIMEOUT = 0.15        # Ping 探测超时（秒）
 PORT_SCAN_TIMEOUT = 0.12   # 端口扫描超时（秒）— 局域网内足够
 HTTP_TIMEOUT = 0.6         # HTTP 识别超时（秒）— 局域网内足够
 ESP32_PROBE_TIMEOUT = 0.8  # ESP32-CAM 专用探测超时
+VERIFY_TIMEOUT = 0.5       # 端口复核超时（秒）— 比探测更长，剔除瞬时误报
 
 # 局域网探测必须绕过系统代理，否则请求被转发到代理服务器导致超时
 _NO_PROXY = {"http": None, "https": None}  # type: ignore
@@ -134,14 +135,28 @@ def ping_sweep(ips: List[str], timeout: float = PING_TIMEOUT,
             # Linux/macOS 用 ping -c 1 -W，Windows 用 ping -n 1 -w
             if platform.system() == "Windows":
                 cmd = ["ping", "-n", "1", "-w", str(int(timeout * 1000)), ip]
+                proc = subprocess.run(
+                    cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    timeout=timeout + 0.2,
+                )
+                # Windows 的 ping 收到 "Destination host unreachable"（本机/网关
+                # 代答的不可达报文）时退出码同样是 0，只有 "Request timed out"
+                # 才返回 1。必须确认输出里带 TTL=（真正的 echo reply）才算在线，
+                # 否则同一子网的离线 IP 会被整批误判为在线设备。
+                if proc.returncode == 0:
+                    out = proc.stdout
+                    if isinstance(out, bytes):
+                        out = out.decode("utf-8", errors="ignore")
+                    if "TTL=" in (out or "").upper():
+                        return ip
             else:
                 cmd = ["ping", "-c", "1", "-W", str(int(timeout)), ip]
-            proc = subprocess.run(
-                cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=timeout + 0.2,
-            )
-            if proc.returncode == 0:
-                return ip
+                proc = subprocess.run(
+                    cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=timeout + 0.2,
+                )
+                if proc.returncode == 0:
+                    return ip
         except Exception:
             pass
         return None
@@ -340,8 +355,10 @@ def identify_device(ip: str, open_ports: List[int] = None) -> Optional[Dict]: # 
             }
             
         except requests.exceptions.RequestException:
-            # 端口开放但无法访问 HTTP
-            if port == 80 or port == 8080:
+            # 端口开放但无法访问 HTTP：先用更长超时复核端口，剔除
+            # 阶段 2 短超时的瞬时误报（离线主机/网络拥塞），避免
+            # 未连接设备被误报成 "Unknown Device"
+            if port in (80, 8080) and scan_port(ip, port, timeout=VERIFY_TIMEOUT):
                 return {
                     "ip": ip,
                     "type": "Unknown Device",

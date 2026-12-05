@@ -145,7 +145,7 @@ green-tracker/device/{device_id}/announce
   "ok": true,
   "timed_out": false,
   "duration": 0.031,
-  "cwd": "/home/user/green-tracker-client",
+  "cwd": "/home/user/gtclient",
   "user": "user",
   "shell": "/bin/bash",
   "tty": true,
@@ -243,7 +243,7 @@ green-tracker/device/{device_id}/announce
 {"success": true, "result": {
   "shell": "/bin/bash", "pid": 12345, "alive": true,
   "tty": true, "backend": "pty", "rows": 24, "cols": 200,
-  "cwd": "/home/user/green-tracker-client", "uptime_seconds": 128.4
+  "cwd": "/home/user/gtclient", "uptime_seconds": 128.4
 }}
 ```
 

@@ -3,6 +3,7 @@
 全部依赖（socket / subprocess / requests / ping / 并发）均被打桩，不会真正出网。
 """
 import importlib
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -85,6 +86,61 @@ class TestGatewayIp:
 # ============================================================
 # 端口扫描
 # ============================================================
+
+class TestPingSweep:
+    """ping_sweep 对 Windows "Destination host unreachable 也返回 0" 的防御。"""
+
+    def _patch(self, monkeypatch, system, results):
+        # results: {ip: (returncode, stdout)}
+        def fake_run(cmd, **_kwargs):
+            rc, out = results[cmd[-1]]
+            return SimpleNamespace(returncode=rc, stdout=out)
+
+        monkeypatch.setattr(scanner, "platform", SimpleNamespace(system=lambda: system))
+        monkeypatch.setattr(scanner, "subprocess", SimpleNamespace(
+            run=fake_run, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL))
+
+    def test_windows_unreachable_reply_is_not_alive(self, monkeypatch):
+        # Windows 陷阱：不可达报文退出码为 0，但输出没有 TTL=
+        self._patch(monkeypatch, "Windows", {
+            "10.0.0.50": (0, b"Reply from 10.0.0.10: Destination host unreachable."),
+        })
+        assert scanner.ping_sweep(["10.0.0.50"]) == []
+
+    def test_windows_echo_reply_is_alive(self, monkeypatch):
+        self._patch(monkeypatch, "Windows", {
+            "10.0.0.9": (0, b"Reply from 10.0.0.9: bytes=32 time<1ms TTL=64"),
+        })
+        assert scanner.ping_sweep(["10.0.0.9"]) == ["10.0.0.9"]
+
+    def test_windows_chinese_output_is_alive(self, monkeypatch):
+        # 中文版 Windows 输出同样包含 ASCII 的 "TTL="
+        self._patch(monkeypatch, "Windows", {
+            "10.0.0.9": (0, "来自 10.0.0.9 的回复: 字节=32 时间<1ms TTL=64".encode("gbk")),
+        })
+        assert scanner.ping_sweep(["10.0.0.9"]) == ["10.0.0.9"]
+
+    def test_windows_timeout_not_alive(self, monkeypatch):
+        self._patch(monkeypatch, "Windows", {
+            "10.0.0.50": (1, b"Request timed out."),
+        })
+        assert scanner.ping_sweep(["10.0.0.50"]) == []
+
+    def test_linux_exit_code_zero_is_alive(self, monkeypatch):
+        self._patch(monkeypatch, "Linux", {
+            "10.0.0.9": (0, b""),
+        })
+        assert scanner.ping_sweep(["10.0.0.9"]) == ["10.0.0.9"]
+
+    def test_subprocess_timeout_is_not_alive(self, monkeypatch):
+        def fake_run(*_args, **_kwargs):
+            raise subprocess.TimeoutExpired(cmd="ping", timeout=0.4)
+
+        monkeypatch.setattr(scanner, "platform", SimpleNamespace(system=lambda: "Linux"))
+        monkeypatch.setattr(scanner, "subprocess",
+                            SimpleNamespace(run=fake_run, TimeoutExpired=subprocess.TimeoutExpired))
+        assert scanner.ping_sweep(["10.0.0.50"]) == []
+
 
 class TestScanPort:
     def test_open_port_returns_true_and_closes_socket(self, monkeypatch):
@@ -238,6 +294,7 @@ class TestIdentifyDevice:
     def test_http_failure_on_web_port_reports_unknown(self, monkeypatch):
         monkeypatch.setattr(scanner, "_probe_esp32_cam", lambda ip, port=80: False)
         monkeypatch.setattr(scanner, "get_gateway_ip", lambda: "10.0.0.254")
+        monkeypatch.setattr(scanner, "scan_port", lambda ip, port, timeout=0: True)
 
         def boom(url, **_kwargs):
             raise requests.exceptions.RequestException("refused")
@@ -249,6 +306,20 @@ class TestIdentifyDevice:
             "ip": "10.0.0.9", "type": "Unknown Device",
             "port": 80, "info": "Port 80 open",
         }
+
+    def test_http_failure_on_dead_port_returns_none(self, monkeypatch):
+        # 端口复核失败 → 判定为瞬时误报，不再上报"未知设备"
+        monkeypatch.setattr(scanner, "_probe_esp32_cam", lambda ip, port=80: False)
+        monkeypatch.setattr(scanner, "get_gateway_ip", lambda: "10.0.0.254")
+        monkeypatch.setattr(scanner, "scan_port", lambda ip, port, timeout=0: False)
+
+        def boom(url, **_kwargs):
+            raise requests.exceptions.RequestException("refused")
+
+        monkeypatch.setattr(scanner, "requests",
+                            SimpleNamespace(get=boom, exceptions=requests.exceptions))
+
+        assert scanner.identify_device("10.0.0.9", open_ports=[80]) is None
 
     def test_https_port_uses_https_scheme(self, monkeypatch):
         monkeypatch.setattr(scanner, "_probe_esp32_cam", lambda ip, port=80: False)
