@@ -53,7 +53,7 @@ class SessionCollector:
         """建目录、CSV 表头与 meta.json（幂等）。返回会话目录。"""
         return self.store.ensure()
 
-    def collect_once(self) -> int:
+    def collect_once(self, model_key=None) -> int:
         """对会话下所有已分配设备各执行一次采集。
 
         Returns:
@@ -61,10 +61,10 @@ class SessionCollector:
         """
         total = 0
         for info in self.state_manager.get_session_devices(self.session_id):
-            total += self._collect_device(info)
+            total += self._collect_device(info, model_key=model_key)
         return total
 
-    def _collect_device(self, info: DeviceInfo) -> int:
+    def _collect_device(self, info: DeviceInfo, *, model_key=None) -> int:
         """通过注册表创建设备并采集。未注册的类型安全跳过。"""
         device = registry.create(info)
         if device is None:
@@ -83,7 +83,7 @@ class SessionCollector:
             elif isinstance(record, LocalFileRecord):
                 # 文件已由设备写入 images 目录，推理失败不影响采集计数。
                 written += 1
-                infer_and_report(self.session_id, record)
+                infer_and_report(self.session_id, record, model_key=model_key)
         return written
 
     # -----------------------------------------------------------------

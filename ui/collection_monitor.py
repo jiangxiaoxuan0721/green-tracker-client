@@ -43,6 +43,7 @@ class TaskCard(QFrame):
         self.collected_count = 0
         self.thread = None # type: ignore
         self.stop_event = threading.Event()
+        self.model_key: tuple[str, str] | None = None
         self.init_ui()
 
     def init_ui(self):
@@ -155,6 +156,9 @@ class TaskCard(QFrame):
         """点击分配设备按钮"""
         self.assign_device.emit(self.session_id, self.session_name)
 
+    def set_model_key(self, key):
+        self.model_key = key
+
     def toggle(self):
         if self.is_running:
             self.stop()
@@ -244,67 +248,25 @@ class TaskCard(QFrame):
         self.status_changed.emit(self.session_id, False)
 
     def _collect_loop(self):
-        """采集循环 — 通过 AbstractBaseDevice 统一接口采集数据"""
-        from device import (
-            VirtualSensorDevice,
-            ESP32CameraDevice,
-            get_device_state_manager,
-        )
-        from device.virtual.sensor_simulator import VIRTUAL_UNIT_TYPE
-        device_manager = get_device_state_manager()
-        csv_file = os.path.join(self.data_dir, "data.csv")
+        """采集循环 — 统一走 SessionCollector，让图片进入推理链路。"""
+        from device.collector import SessionCollector
+        from device.models.data_types import DataSubType
 
-        # 创建图像保存目录
-        images_dir = os.path.join(self.data_dir, "images")
-        os.makedirs(images_dir, exist_ok=True)
+        collector = SessionCollector(
+            session_id=self.session_id,
+            session_name=self.session_name,
+            file_subtype=DataSubType.RGB,
+        )
+        collector.prepare()
 
         while self.is_running and not self.stop_event.is_set():
             try:
-                # 获取当前任务分配的所有设备（含虚拟+硬件）
-                devices = device_manager.get_session_devices(self.session_id)
-
-                # 本次循环实际采集到的数据条数
-                round_count = 0
-
-                # 1. 虚拟传感器数值采集 — 仅当已分配虚拟设备时才采集
-                has_virtual = any(
-                    d.device_type == VIRTUAL_UNIT_TYPE for d in devices
-                )
-                if has_virtual:
-                    batch = VirtualSensorDevice().collect(session_id=self.session_id)
-                    for record in batch.records:
-                        timestamp = datetime.now().isoformat()
-                        with open(csv_file, 'a', encoding='utf-8') as f:
-                            f.write(f"{timestamp},{record.data_subtype.value},"
-                                   f"{record.data_type.value},{record.data_value},"
-                                   f"{getattr(record.unit if hasattr(record, 'unit') else None, 'value', '-')},False\n")
-                        round_count += 1
-
-                # 2. 从分配给当前任务的硬件设备采集图像
-                for dev in devices:
-                    if dev.device_type == "ESP32-CAM":
-                        try:
-                            cam = ESP32CameraDevice(dev.ip)
-                            file_record = cam.capture_file_data(
-                                session_id=self.session_id,
-                            )
-                            if file_record and file_record.local_path:
-                                print(f"图像已保存: {file_record.local_path}")
-                                round_count += 1
-                            else:
-                                print(f"获取设备 {dev.ip} 图像失败")
-                        except Exception as e:
-                            print(f"设备 {dev.ip} 采集错误: {e}")
-
+                round_count = collector.collect_once(model_key=self.model_key)
                 self.collected_count += round_count
-
-                # 更新UI（需在主线程）
                 self.count_label.setText(f"{self.collected_count} 条")
-
-            except Exception as e:
-                print(f"采集错误: {e}")
-
-            time.sleep(1.0)  # 每秒采集一次
+            except Exception as exc:
+                print(f"采集错误: {exc}")
+            time.sleep(1.0)
 
 
 class CollectionMonitorPage(QWidget):

@@ -69,7 +69,7 @@ def _submit(path: str, saved: dict, raw_data_id: str) -> bool:
     return True
 
 
-def infer_and_report(session_id: str, record: "LocalFileRecord") -> dict | None:
+def infer_and_report(session_id: str, record: "LocalFileRecord", model_key=None) -> dict | None:
     engine = get_engine()
     if engine.active is None:
         return None
@@ -83,7 +83,12 @@ def infer_and_report(session_id: str, record: "LocalFileRecord") -> dict | None:
             if saved.get("image_sha256") in (None, digest):
                 raw_data_id = raw_data_id or saved.get("raw_data_id")
             if saved.get("image_sha256") != digest:
-                result, model, alert, at = engine.predict_with_context(record.local_path)
+                if model_key is None:
+                    result, model, alert, at = engine.predict_with_context(record.local_path)
+                else:
+                    result, model, alert, at = engine.predict_context_with_model(
+                        model_key, record.local_path
+                    )
                 saved = {
                     "image": image, "model": model,
                     "result": {key: result[key] for key in _RESULT_FIELDS},
