@@ -47,46 +47,46 @@ class UploadPage(QWidget):
     def init_ui(self):
         # 下拉框样式 - 提高对比度
         self.setStyleSheet(f"""
-            QComboBox {
+            QComboBox {{
                 background-color: {COLORS['card']};
                 color: {COLORS['text_primary']};
                 border: 2px solid {COLORS['border']};
                 border-radius: 4px;
                 padding: 4px 8px;
                 font-size: 13px;
-            }
-            QComboBox:hover {
+            }}
+            QComboBox:hover {{
                 border-color: {COLORS['accent']};
-            }
-            QComboBox::drop-down {
+            }}
+            QComboBox::drop-down {{
                 border: none;
                 width: 20px;
-            }
-            QComboBox::down-arrow {
+            }}
+            QComboBox::down-arrow {{
                 width: 12px;
                 height: 12px;
-            }
-            QComboBox QAbstractItemView {
+            }}
+            QComboBox QAbstractItemView {{
                 background-color: {COLORS['card']};
                 color: {COLORS['text_primary']};
                 selection-background-color: {COLORS['accent']};
                 selection-color: {COLORS['card']};
                 border: 1px solid {COLORS['border']};
-            }
-            QLineEdit {
+            }}
+            QLineEdit {{
                 background-color: {COLORS['card']};
                 color: {COLORS['text_primary']};
                 border: 2px solid {COLORS['border']};
                 border-radius: 4px;
                 padding: 4px 8px;
                 font-size: 13px;
-            }
-            QLineEdit:hover {
+            }}
+            QLineEdit:hover {{
                 border-color: {COLORS['accent']};
-            }
-            QLineEdit:focus {
+            }}
+            QLineEdit:focus {{
                 border-color: {COLORS['accent']};
-            }
+            }}
         """)
 
         layout = QVBoxLayout()
@@ -152,15 +152,15 @@ class UploadPage(QWidget):
         self.btn_select_file.setFixedHeight(40)
         self.btn_select_file.setMinimumWidth(90)
         self.btn_select_file.setStyleSheet(f"""
-            QPushButton {
+            QPushButton {{
                 font-size: 13px;
                 padding: 6px 12px;
                 background-color: {COLORS['card']};
                 color: {COLORS['text_primary']};
                 border: 2px solid {COLORS['border']};
                 border-radius: 4px;
-            }
-            QPushButton:hover { background-color: {COLORS['bg']}; }
+            }}
+            QPushButton:hover {{ background-color: {COLORS['bg']}; }}
         """)
         self.btn_select_file.clicked.connect(self.select_file)
         file_btn_layout.addWidget(self.btn_select_file)
@@ -194,15 +194,15 @@ class UploadPage(QWidget):
         self.btn_upload.setFixedHeight(40)
         self.btn_upload.setMinimumWidth(120)
         self.btn_upload.setStyleSheet(f"""
-            QPushButton {
+            QPushButton {{
                 font-size: 15px;
                 padding: 8px 20px;
                 background-color: {COLORS['warning_strong']};
                 color: white;
                 border: 2px solid {COLORS['border']};
                 border-radius: 4px;
-            }
-            QPushButton:hover { background-color: {COLORS['warning_hover']}; }
+            }}
+            QPushButton:hover {{ background-color: {COLORS['warning_hover']}; }}
         """)
         self.btn_upload.clicked.connect(self.upload_data)
         layout.addWidget(self.btn_upload)
