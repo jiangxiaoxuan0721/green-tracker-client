@@ -3,8 +3,9 @@
 import config  # noqa: F401
 
 from ui.main_window import MainWindow
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QStyleFactory
-from PyQt6.QtGui import QFont, QPalette, QColor
+from PyQt6.QtGui import QFont, QGuiApplication, QPalette, QColor
 import sys
 
 # 应用统一为浅色主题，与 ui 各页面的 COLORS 保持一致
@@ -41,6 +42,11 @@ def _apply_light_theme(app: QApplication) -> None:
 
 
 if __name__ == "__main__":
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+    )
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_EnableHighDpiScaling, True)
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
 
     app.setApplicationName(config.APP_SHORT_NAME)

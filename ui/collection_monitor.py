@@ -10,11 +10,23 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QLabel, QFrame, QScrollArea, QGridLayout)
 from PyQt6.QtCore import Qt, pyqtSignal, QThread
 from PyQt6.QtGui import QColor
+from api import get_active_sessions
 from device import get_task_manager
 
 
 # 设计系统
 from ui.theme import LEGACY_COLORS as COLORS
+
+
+class FetchCloudTasksThread(QThread):
+    finished = pyqtSignal(list)
+    error = pyqtSignal(str)
+
+    def run(self):
+        try:
+            self.finished.emit(get_active_sessions())
+        except Exception as exc:
+            self.error.emit(str(exc))
 
 
 class TaskCard(QFrame):
@@ -260,11 +272,14 @@ class TaskCard(QFrame):
 class CollectionMonitorPage(QWidget):
     """任务管理页面 - 同时显示多个任务"""
 
+    AUTO_FETCH_CLOUD = True
+
     def __init__(self, main_window):
         super().__init__()
         self.main_window = main_window
         self.task_cards: Dict[str, TaskCard] = {}
         self.scanned_devices = []  # 扫描到的设备列表
+        self._fetch_thread = None  # type: ignore
         self.init_ui()
 
     def init_ui(self):
@@ -280,6 +295,9 @@ class CollectionMonitorPage(QWidget):
         title_layout.addWidget(title)
 
         title_layout.addStretch()
+        self.btn_fetch_cloud = QPushButton("获取云端任务")
+        self.btn_fetch_cloud.clicked.connect(self.fetch_cloud_tasks)
+        title_layout.addWidget(self.btn_fetch_cloud)
 
         layout.addLayout(title_layout)
 
@@ -332,8 +350,46 @@ class CollectionMonitorPage(QWidget):
 
         self.setLayout(layout)
 
+    def stop_all(self):
+        for card in self.task_cards.values():
+            card.stop()
+
     def on_enter(self):
         self.refresh_tasks()
+        if self.AUTO_FETCH_CLOUD:
+            self.fetch_cloud_tasks()
+
+    def fetch_cloud_tasks(self):
+        """恢复原主页能力：获取云端任务并同步到本地任务管理器。"""
+        if self._fetch_thread is not None and self._fetch_thread.isRunning():
+            return
+        self.btn_fetch_cloud.setEnabled(False)
+        self.btn_fetch_cloud.setText("获取中...")
+        self._fetch_thread = FetchCloudTasksThread()
+        self._fetch_thread.finished.connect(self._on_cloud_tasks)
+        self._fetch_thread.error.connect(self._on_cloud_tasks_error)
+        self._fetch_thread.start()
+
+    def _on_cloud_tasks(self, tasks):
+        from device import get_task_manager
+
+        manager = get_task_manager()
+        base_dir = os.path.expanduser("~/green_tracker_data")
+        for task in tasks:
+            session_id = task.get("id", "")
+            if not session_id:
+                continue
+            manager.create_task(session_id, task.get("mission_name", "未命名"), base_dir)
+            self.add_task(session_id, task.get("mission_name", "未命名"), base_dir)
+        self.main_window._cloud_tasks = list(tasks)
+        self.btn_fetch_cloud.setEnabled(True)
+        self.btn_fetch_cloud.setText("获取云端任务")
+        self.refresh_tasks()
+
+    def _on_cloud_tasks_error(self, message):
+        self.btn_fetch_cloud.setEnabled(True)
+        self.btn_fetch_cloud.setText("获取云端任务")
+        print(f"[任务同步] 获取云端任务失败: {message}")
 
     def refresh_tasks(self):
         from device import get_task_manager

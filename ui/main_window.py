@@ -55,7 +55,8 @@ class MainWindow(QWidget):
 
         side_layout.addStretch()
         theme_button = QToolButton()
-        theme_button.setText("主题")
+        theme_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._theme_button = theme_button
         theme_menu = QMenu(theme_button)
         for name, text in (
             ("light", "浅色"),
@@ -70,7 +71,7 @@ class MainWindow(QWidget):
             )
             self._theme_actions[name] = action
         theme_button.setMenu(theme_menu)
-        ThemeManager.instance().theme_changed.connect(self._refresh_theme)
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         side_layout.addWidget(theme_button)
         root.addWidget(sidebar)
 
@@ -114,6 +115,21 @@ class MainWindow(QWidget):
             )
         for theme_name, action in self._theme_actions.items():
             action.setChecked(theme_name == name)
+        labels = {"light": "浅色", "dark_sidebar": "深色侧栏", "dark": "全深色"}
+        self._theme_button.setText(f"主题: {labels.get(name, name)}")
+
+    def _on_theme_changed(self, name: str) -> None:
+        current = self._current_page()
+        for page in self.nav_pages.values():
+            stop_all = getattr(page, "stop_all", None)
+            if callable(stop_all):
+                stop_all()
+            self.stack.removeWidget(page)
+            page.deleteLater()
+        self.nav_pages.clear()
+        self._refresh_theme(name)
+        if current:
+            self.show_page(current)
 
     def show_page(self, name: str) -> None:
         if name not in dict(NAV_ITEMS):

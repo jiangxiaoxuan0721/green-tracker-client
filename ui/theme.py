@@ -56,7 +56,7 @@ THEMES = {
     ),
     "dark": Theme(
         bg="#1E2A2E", surface="#26363B", surface_alt="#314449", border="#3A4A4F",
-        text="#E3EBEC", text_muted="#9FB1B5", text_on_accent="#FFFFFF",
+        text="#E3EBEC", text_muted="#C7D5D8", text_on_accent="#FFFFFF",
         accent="#5BAFC6", accent_hover="#7FC4D6", success="#66BB6A",
         warning="#FFB74D", danger="#EF6B65",
         nav_bg="#171F22", nav_text="#CFD8DA", nav_active_bg="#4A90A4",
