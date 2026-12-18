@@ -1,5 +1,6 @@
 """边缘模型清单、安装和活动模型状态。"""
 
+import threading
 from collections import deque
 from math import ceil
 from time import monotonic
@@ -7,12 +8,16 @@ from time import monotonic
 import requests
 from PyQt6.QtCore import QSignalBlocker, QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QComboBox, QHeaderView, QHBoxLayout, QLabel, QLineEdit, QListView, QPlainTextEdit,
-    QProgressBar, QPushButton, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
+    QAbstractItemView, QComboBox, QFrame, QGridLayout, QHeaderView, QHBoxLayout,
+    QLabel, QLineEdit, QListView, QMessageBox, QPlainTextEdit, QProgressBar,
+    QPushButton, QScrollArea, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 from inference import get_engine
-from inference.downloader import DownloadProgress, download_package, installed_models
+from inference.downloader import (
+    DownloadProgress, download_package, installed_models, remove_installed_model,
+)
 from inference.manifest import deployed_model, fetch_edge_algorithms, fetch_manifest, load_cached_manifest, select_model
 from inference.metrics import rss_snapshot
 from storage import paths
@@ -116,6 +121,8 @@ class ModelOperation(QThread):
 
 
 class ModelPanel(QWidget):
+    AUTO_REFRESH = True
+
     def __init__(self, main_window):
         super().__init__()
         self.engine = get_engine()
@@ -128,6 +135,10 @@ class ModelPanel(QWidget):
         self.download_failed = False
         self._download_samples: deque[tuple[float, int]] = deque()
         self._download_total: int | None = None
+        self.cancel_event = threading.Event()
+        self.download_queue: list[dict] = []
+        self._auto_refreshed = False
+        self.cards: dict[tuple[str, str], QFrame] = {}
         self.setStyleSheet(_MODEL_SELECTOR_STYLE)
 
         layout = QVBoxLayout(self)
@@ -159,19 +170,32 @@ class ModelPanel(QWidget):
         cloud.addWidget(self.precision_selector)
         layout.addLayout(cloud)
 
+        # 隐藏表格仅保留给旧测试/旧调用读取，界面不再展示列表形式。
         self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(
             ["模型架构", "精度", "格式", "大小", "Top-1", "参考延迟", "本地安装", "云端部署"]
         )
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._sync_precision_to_table)
-        layout.addWidget(self.table, 1)
+        self.table.hide()
+
+        cloud_area = QLabel("云端可下载：选择精度后点击下载；一次只下载一个")
+        layout.addWidget(cloud_area)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        holder = QWidget()
+        self.cards_grid = QGridLayout(holder)
+        self.cards_grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        scroll.setWidget(holder)
+        layout.addWidget(scroll, 1)
 
         actions = QHBoxLayout()
         self.download_button = QPushButton("下载选中项")
+        self.cancel_button = QPushButton("取消下载")
+        self.cancel_button.setEnabled(False)
+        self.cancel_button.clicked.connect(self.cancel_download)
         self.load_button = QPushButton("加载选中项")
         self.unload_button = QPushButton("卸载当前模型")
         for button, slot in ((self.download_button, self.download_selected),
@@ -179,6 +203,7 @@ class ModelPanel(QWidget):
                              (self.unload_button, self.unload)):
             button.clicked.connect(slot)
             actions.addWidget(button)
+        actions.addWidget(self.cancel_button)
         actions.addStretch()
         layout.addLayout(actions)
         self.download_panel = QWidget()
@@ -235,6 +260,70 @@ class ModelPanel(QWidget):
     @property
     def busy(self):
         return self.worker is not None
+
+    def on_enter(self):
+        if self.AUTO_REFRESH and not self._auto_refreshed:
+            self._auto_refreshed = True
+            if not self.busy:
+                self.refresh_cloud_algorithms()
+            if self.algorithm_id.text().strip() and not self.manifest:
+                self.refresh_manifest()
+        self._populate()
+
+    def _refresh_cards(self):
+        from ui.theme import tokens
+        t = tokens()
+        while self.cards_grid.count():
+            item = self.cards_grid.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+        self.cards.clear()
+
+        loaded = {tuple(item["key"]) for item in self.engine.loaded_models()}
+        for index, entry in enumerate(self.rows):
+            key = self._key(entry)
+            local = self.local.get(key)
+            card = QFrame()
+            card.setStyleSheet(
+                f"QFrame {{ background: {t.card_bg}; border: 2px solid {t.card_border}; "
+                f"border-radius: 8px; }}"
+            )
+            card_layout = QVBoxLayout(card)
+            card_layout.addWidget(QLabel(f"{key[0]} / {key[1].upper()}"))
+            state = "已加载" if key in loaded else ("已安装" if local else "云端可下载")
+            card_layout.addWidget(QLabel(state))
+            if local:
+                load = QPushButton("加载")
+                load.clicked.connect(lambda _checked=False, k=key: self.engine.load_model(k))
+                unload = QPushButton("卸载")
+                unload.clicked.connect(lambda _checked=False, k=key: self.engine.unload_model(k))
+                delete = QPushButton("删除")
+                delete.clicked.connect(lambda _checked=False, k=key: self.delete_selected(k))
+                for button in (load, unload, delete):
+                    card_layout.addWidget(button)
+            else:
+                download = QPushButton("下载")
+                download.clicked.connect(lambda _checked=False, e=entry: self.download_selected(e))
+                card_layout.addWidget(download)
+            self.cards[key] = card
+            self.cards_grid.addWidget(card, index // 3, index % 3)
+
+    def delete_selected(self, key: tuple[str, str]):
+        if key in {tuple(item["key"]) for item in self.engine.loaded_models()}:
+            raise RuntimeError("请先卸载模型再删除")
+        answer = QMessageBox.question(
+            self, "确认删除", f"删除本地模型 {key[0]}/{key[1]}？此操作不可恢复。",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        remove_installed_model(*key)
+        self._populate()
+
+    def cancel_download(self):
+        self.cancel_event.set()
+        self.message.setText("下载取消中…")
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -307,6 +396,7 @@ class ModelPanel(QWidget):
             if selected_index >= 0:
                 self.table.selectRow(selected_index)
             self.precision_selector.setCurrentIndex(selected_index)
+        self._refresh_cards()
         self.refresh_status()
 
     def _populate_variant_row(self, index, entry, deployed):
@@ -424,6 +514,8 @@ class ModelPanel(QWidget):
         self.worker = worker
         self.message.setText(message)
         if download_variant is not None:
+            self.cancel_event = threading.Event()
+            self.cancel_button.setEnabled(True)
             self.download_variant = download_variant
             self.download_stage = None
             self.download_failed = False
@@ -435,6 +527,7 @@ class ModelPanel(QWidget):
 
         def complete():
             self.worker = None
+            self.cancel_button.setEnabled(False)
             if worker.error is not None:
                 self.message.setText("" if worker.track_download and self.download_failed else worker.error)
             else:
@@ -550,14 +643,37 @@ class ModelPanel(QWidget):
 
         self._start(lambda: fetch_manifest(algorithm_id), "正在刷新清单…", use_manifest)
 
-    def download_selected(self):
-        entry = self._selected()
-        if entry and self.download_button.isEnabled():
-            arch, precision = self._key(entry)
-            algorithm = self.manifest["algorithm_id"]
-            completed = "已校验并保存 PyTorch 算法包。客户端推理需要 ONNX 权重。" if entry.get("format") == "pth" else "模型已安装"
-            self._start(lambda progress: download_package(algorithm, arch, precision, entry, on_progress=progress),
-                        "", lambda _: completed, download_variant=f"{arch}/{precision}")
+    def download_selected(self, entry=None):
+        entry = entry or self._selected()
+        if not entry or not self.download_button.isEnabled():
+            return
+        self.download_queue.append(entry)
+        if len(self.download_queue) == 1:
+            self._run_next_download()
+
+    def _run_next_download(self):
+        if not self.download_queue or self.busy:
+            return
+        entry = self.download_queue[0]
+        arch, precision = self._key(entry)
+        algorithm = self.manifest["algorithm_id"]
+        completed = (
+            "已校验并保存 PyTorch 算法包。客户端推理需要 ONNX 权重。"
+            if entry.get("format") == "pth" else "模型已安装"
+        )
+
+        def action(progress):
+            return download_package(
+                algorithm, arch, precision, entry,
+                on_progress=progress, cancel_event=self.cancel_event,
+            )
+
+        def done(_result):
+            self.download_queue.pop(0)
+            self._populate()
+            self._run_next_download()
+
+        self._start(action, "", done, download_variant=f"{arch}/{precision}")
 
     def load_selected(self):
         entry = self._selected()

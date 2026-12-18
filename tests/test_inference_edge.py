@@ -508,10 +508,12 @@ def test_benchmark_c5_counts_and_fields(platform):
 def qt_window(monkeypatch):
     from PyQt6.QtWidgets import QApplication
     from ui.main_window import MainWindow
+    from ui.model_panel import ModelPanel
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setattr("ui.main_window.init_data_sensor", lambda **kwargs: None)
     monkeypatch.setattr(MainWindow, "_auto_start_mqtt", lambda self: None)
+    monkeypatch.setattr(ModelPanel, "AUTO_REFRESH", False)
     qapp = QApplication.instance() or QApplication([])
     window = MainWindow()
 

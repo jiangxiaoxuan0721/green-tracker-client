@@ -400,8 +400,15 @@ def _commit_package(payload: str, directory: str, remaining: Callable[[], float]
 
 def download_package(algorithm_id: str, arch: str, precision: str, entry: dict, *,
                      remaining: Callable[[], float] | None = None,
-                     on_progress: Callable[[DownloadProgress], None] | None = None) -> str:
+                     on_progress: Callable[[DownloadProgress], None] | None = None,
+                     cancel_event=None) -> str:
     transfer = _PackageDownload(remaining, on_progress)
+
+    def check_cancel():
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("下载已取消")
+
+    check_cancel()
     try:
         directory = paths.model_dir(arch, precision)
         if (entry.get("arch"), entry.get("precision")) != (arch, precision):
@@ -434,6 +441,7 @@ def download_package(algorithm_id: str, arch: str, precision: str, entry: dict, 
             partial = paths.model_file(staging, "model.zip.part")
             for attempt in range(2):
                 transfer.receive(partial, relative, location.path, expected_size)
+                check_cancel()
                 transfer.report("verify")
                 if transfer.size == 0:
                     raise ValueError("模型 ZIP 为空")
@@ -442,6 +450,7 @@ def download_package(algorithm_id: str, arch: str, precision: str, entry: dict, 
                     for chunk in iter(lambda: stream.read(CHUNK_SIZE), b""):
                         if remaining is not None:
                             remaining()
+                        check_cancel()
                         digest.update(chunk)
                 actual = digest.hexdigest()
                 if actual == expected:
@@ -460,6 +469,7 @@ def download_package(algorithm_id: str, arch: str, precision: str, entry: dict, 
             write_json(paths.model_file(payload, _INSTALLATION), {
                 "algorithm_id": algorithm_id, "sha256": expected, "file_size": transfer.size, "files": files,
             })
+            check_cancel()
             transfer.report("install")
             _commit_package(payload, directory, remaining)
         transfer.report("complete")
@@ -468,3 +478,10 @@ def download_package(algorithm_id: str, arch: str, precision: str, entry: dict, 
         if on_progress is not None:
             transfer.report(transfer.phase, _failure_detail(error), failed=True)
         raise
+
+
+def remove_installed_model(arch: str, precision: str) -> None:
+    """删除本地已安装模型目录；调用方负责确认未被加载或占用。"""
+    directory = paths.model_dir(arch, precision)
+    if os.path.isdir(directory):
+        shutil.rmtree(directory)
