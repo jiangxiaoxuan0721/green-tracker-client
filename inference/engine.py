@@ -64,6 +64,8 @@ class InferenceEngine:
         self._model: _Model | None = None
         self._revision = 0
         self._latencies = deque(maxlen=1000)
+        self._models: dict[tuple[str, str], _Model] = {}
+        self._default_key: tuple[str, str] | None = None
         self._clear_stats()
 
     def _clear_stats(self) -> None:
@@ -206,12 +208,13 @@ class InferenceEngine:
         if cfg.get("format") != "onnx":
             logger.warning("暂不支持 %s 模型格式", cfg["format"])
             raise NotImplementedError(f"暂不支持 {cfg['format']} 模型格式")
+        key = (arch, precision)
         with self._state:
             self._check_load(revision, deadline)
-            model = self._model
-            if model and (arch, precision, version) == (
-                model.identity["arch"], model.identity["precision"], model.version,
-            ):
+            model = self._models.get(key)
+            if model and model.version == version:
+                self._model = model
+                self._default_key = key
                 info = {**model.load_info, "load_ms": 0}
                 if deadline is not None:
                     deadline.result = info
@@ -225,7 +228,9 @@ class InferenceEngine:
         info = dict(model.load_info)
         with self._state:
             self._check_load(revision, deadline)
+            self._models[key] = model
             self._model = model
+            self._default_key = key
             if deadline is not None:
                 deadline.result = info
         logger.info("模型加载完成: %s/%s (%.1f ms)", arch, precision, model.load_info["load_ms"])
@@ -245,64 +250,64 @@ class InferenceEngine:
             self._model.threshold = limit
         return limit
 
-    def unload(self) -> dict:
+    def loaded_models(self) -> list[dict]:
         with self._state:
-            self._revision += 1
-            if self._model is None:
-                return {"unloaded": False, "reason": "no_active_model"}
-            arch, precision = self._model.identity["arch"], self._model.identity["precision"]
-            self._model = None
-        after, _ = rss_snapshot()
-        return {"unloaded": True, "arch": arch, "precision": precision, "rss_after_mb": after}
+            return [
+                {"key": key, "arch": model.identity["arch"],
+                 "precision": model.identity["precision"], "loaded_at": model.loaded_at}
+                for key, model in self._models.items()
+            ]
+
+    def load_model(self, key: tuple[str, str]) -> dict:
+        arch, precision = key
+        return self._load(arch, precision, None, None)
+
+    def unload_model(self, key: tuple[str, str]) -> dict:
+        with self._state:
+            model = self._models.pop(key, None)
+            if model is None:
+                return {"unloaded": False, "key": key}
+            if self._model is model:
+                self._model = None
+                self._default_key = None
+                self._revision += 1
+        return {"unloaded": True, "arch": key[0], "precision": key[1]}
+
+    def _model_for(self, key: tuple[str, str]) -> _Model:
+        with self._state:
+            model = self._models.get(key)
+            if model is None:
+                raise NoActiveModelError(f"模型未加载: {key[0]}/{key[1]}")
+            return model
+
+    def predict_with_model(self, key: tuple[str, str], image_path: str) -> dict:
+        prediction, _, _, _ = self.predict_context_with_model(key, image_path)
+        return prediction
+
+    def predict_context_with_model(
+        self, key: tuple[str, str], image_path: str
+    ) -> tuple[dict, dict, dict, str]:
+        return _run_prediction_context(self, self._model_for(key), image_path)
+
+    def unload(self) -> dict:
+        key = self._default_key
+        if key is None:
+            return {"unloaded": False, "reason": "no_active_model"}
+        return self.unload_model(key)
 
     def predict(self, image_path: str) -> dict:
-        prediction, _, _, _ = self.predict_with_context(image_path)
-        return prediction
+        key = self._default_key
+        if key is None:
+            raise NoActiveModelError("尚未加载模型")
+        return self.predict_with_model(key, image_path)
 
     def predict_with_context(self, image_path: str) -> tuple[dict, dict, dict, str]:
         """随预测返回同一次推理的模型、告警和时间快照。"""
-        import numpy as np
-
         with self._state:
             model = self._model
             if model is None:
                 raise NoActiveModelError("尚未加载模型")
-            threshold = model.threshold
-
-        started = time.perf_counter()
-        tensor = model.preprocess(image_path)
-        preprocessed = time.perf_counter()
-        scores = model.session.run([model.output_name], {model.input_name: tensor})[0]
-        inferred = time.perf_counter()
-        logits = np.asarray(scores, dtype=np.float64)
-        if logits.shape == (1, len(model.classes)):
-            logits = logits[0]
-        if logits.shape != (len(model.classes),) or not np.isfinite(logits).all():
-            raise ValueError("ONNX 输出与 classes 数量不一致或包含无效数值")
-        probabilities = np.exp(logits - logits.max())
-        probabilities /= probabilities.sum()
-        indexes = np.argsort(-probabilities, kind="stable")[:3]
-        top = [{"label": model.classes[index], "confidence": float(probabilities[index])}
-               for index in indexes]
-        label, confidence = top[0]["label"], top[0]["confidence"]
-        _, peak = rss_snapshot()
-        result = {
-            "label": label, "label_zh": model.names.get(label, label), "confidence": confidence,
-            "top3": top, "preprocess_ms": (preprocessed - started) * 1000,
-            "inference_ms": (inferred - preprocessed) * 1000, "peak_rss_mb": peak,
-        }
-        alert = {"triggered": confidence >= threshold, "threshold": threshold}
-        at = utc_now()
-        latency = (time.perf_counter() - started) * 1000
-        with self._state:
-            self._latencies.append(latency)
-            self._total += 1
-            self._total_ms += latency
-            self._alert_count += int(alert["triggered"])
-            self._last_alert = alert["triggered"]
-            self._last = {"image": os.path.basename(image_path), "label": label,
-                          "confidence": confidence, "latency_ms": latency, "at": at}
-        return result, dict(model.identity), alert, at
+        return _run_prediction_context(self, model, image_path)
 
     def stats(self, reset: bool = False) -> dict:
         with self._state:
@@ -315,6 +320,50 @@ class InferenceEngine:
             if reset:
                 self._clear_stats()
             return result
+
+
+def _run_prediction_context(
+    engine: InferenceEngine, model: _Model, image_path: str
+) -> tuple[dict, dict, dict, str]:
+    import numpy as np
+
+    with engine._state:
+        threshold = model.threshold
+
+    started = time.perf_counter()
+    tensor = model.preprocess(image_path)
+    preprocessed = time.perf_counter()
+    scores = model.session.run([model.output_name], {model.input_name: tensor})[0]
+    inferred = time.perf_counter()
+    logits = np.asarray(scores, dtype=np.float64)
+    if logits.shape == (1, len(model.classes)):
+        logits = logits[0]
+    if logits.shape != (len(model.classes),) or not np.isfinite(logits).all():
+        raise ValueError("ONNX 输出与 classes 数量不一致或包含无效数值")
+    probabilities = np.exp(logits - logits.max())
+    probabilities /= probabilities.sum()
+    indexes = np.argsort(-probabilities, kind="stable")[:3]
+    top = [{"label": model.classes[index], "confidence": float(probabilities[index])}
+           for index in indexes]
+    label, confidence = top[0]["label"], top[0]["confidence"]
+    _, peak = rss_snapshot()
+    result = {
+        "label": label, "label_zh": model.names.get(label, label), "confidence": confidence,
+        "top3": top, "preprocess_ms": (preprocessed - started) * 1000,
+        "inference_ms": (inferred - preprocessed) * 1000, "peak_rss_mb": peak,
+    }
+    alert = {"triggered": confidence >= threshold, "threshold": threshold}
+    at = utc_now()
+    latency = (time.perf_counter() - started) * 1000
+    with engine._state:
+        engine._latencies.append(latency)
+        engine._total += 1
+        engine._total_ms += latency
+        engine._alert_count += int(alert["triggered"])
+        engine._last_alert = alert["triggered"]
+        engine._last = {"image": os.path.basename(image_path), "label": label,
+                        "confidence": confidence, "latency_ms": latency, "at": at}
+    return result, dict(model.identity), alert, at
 
 
 _engine = InferenceEngine()

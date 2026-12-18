@@ -511,7 +511,6 @@ def qt_window(monkeypatch):
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setattr("ui.main_window.init_data_sensor", lambda **kwargs: None)
-    monkeypatch.setattr(MainWindow, "scan_devices_on_init", lambda self: None)
     monkeypatch.setattr(MainWindow, "_auto_start_mqtt", lambda self: None)
     qapp = QApplication.instance() or QApplication([])
     window = MainWindow()
@@ -715,7 +714,7 @@ def test_startup_loads_only_deployed_variant_and_allows_local_override(platform,
     platform.deploy("int8")
     monkeypatch.setenv("GT_EDGE_ALGORITHM_ID", ALGORITHM)
     window, finish = request.getfixturevalue("qt_window")
-    assert window.stack.currentWidget() is window.home_page
+    assert window._current_page() is None
     finish()
     panel = window.model_panel_page
     assert panel.engine.active["precision"] == "int8"

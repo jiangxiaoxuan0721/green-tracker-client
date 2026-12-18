@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from PyQt6 import sip
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from config import config_dir
@@ -75,7 +76,7 @@ class ThemeManager(QObject):
     @classmethod
     def instance(cls) -> "ThemeManager":
         global _manager
-        if _manager is None:
+        if _manager is None or sip.isdeleted(_manager):
             _manager = cls()
         return _manager
 

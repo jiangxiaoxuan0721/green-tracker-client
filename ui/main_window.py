@@ -75,6 +75,8 @@ class MainWindow(QWidget):
         root.addWidget(sidebar)
 
         self.stack = QStackedWidget()
+        self.placeholder_page = QWidget()
+        self.stack.addWidget(self.placeholder_page)
         root.addWidget(self.stack, 1)
         outer.addLayout(root)
 

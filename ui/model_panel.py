@@ -236,11 +236,6 @@ class ModelPanel(QWidget):
     def busy(self):
         return self.worker is not None
 
-    def on_enter(self):
-        self.refresh_cloud_algorithms()
-        self.refresh_manifest()
-        self._populate()
-
     def showEvent(self, event):
         super().showEvent(event)
         self._populate()
