@@ -36,6 +36,13 @@ class UploadPage(QWidget):
         self.label_file_path = None
         self.init_ui()
 
+    def on_enter(self):
+        self.refresh_pending()
+
+    def refresh_pending(self):
+        from storage import paths
+        self.info_label.setText(f"待上传数据目录: {paths.data_root()}")
+
     def init_ui(self):
         # 下拉框样式 - 提高对比度
         self.setStyleSheet("""

@@ -343,6 +343,10 @@ class MqttPanel(QWidget):
         # 延迟刷新命令列表，确保 QComboBox 完全初始化
         QTimer.singleShot(100, self._refresh_commands)
 
+    def on_enter(self):
+        self._refresh_info()
+        self._poll_connection_status()
+
     # -----------------------------------------------------------------
     # UI 构建
     # -----------------------------------------------------------------
