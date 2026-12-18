@@ -17,13 +17,14 @@ NAV_ITEMS = [
     ("algorithms", "算法"),
     ("upload", "上传"),
     ("mqtt", "MQTT"),
+    ("config", "配置"),
 ]
 
 
 class MainWindow(QWidget):
     def __init__(self):
         super().__init__()
-        init_data_sensor(interval=5.0)
+        init_data_sensor()
         self._auto_start_mqtt()
         self._cloud_tasks: list[dict] = []
         self.nav_pages: dict[str, QWidget] = {}
@@ -117,6 +118,13 @@ class MainWindow(QWidget):
             action.setChecked(theme_name == name)
         labels = {"light": "浅色", "dark_sidebar": "深色侧栏", "dark": "全深色"}
         self._theme_button.setText(f"主题: {labels.get(name, name)}")
+        self._theme_button.setStyleSheet(
+            f"QToolButton {{ background: {t.surface_alt}; color: {t.text}; "
+            f"border: 1px solid {t.border}; border-radius: 6px; padding: 8px 10px; "
+            f"text-align: left; }}"
+            f"QToolButton:hover {{ border-color: {t.accent}; color: {t.accent}; }}"
+            f"QToolButton::menu-indicator {{ subcontrol-position: right center; right: 6px; }}"
+        )
 
     def _on_theme_changed(self, name: str) -> None:
         current = self._current_page()
@@ -158,6 +166,10 @@ class MainWindow(QWidget):
         if name == "upload":
             from ui.upload_window import UploadPage
             return UploadPage({}, self)
+        if name == "config":
+            from ui.env_panel import EnvironmentPanel
+            self.env_panel = EnvironmentPanel(self)
+            return self.env_panel
         from ui.mqtt_panel import MqttPanel
         self.mqtt_panel_page = MqttPanel(self)
         return self.mqtt_panel_page

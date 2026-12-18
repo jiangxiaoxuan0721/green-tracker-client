@@ -45,6 +45,17 @@ def isolate_environment(tmp_path, monkeypatch):
     if cloud_mod is not None:
         monkeypatch.setattr(cloud_mod, "_global_state", None, raising=False)
 
+    # 页面自动网络刷新在测试中关闭，避免遗留后台线程影响解释器退出；
+    # 需要验证刷新流程的测试仍可手动调用对应方法。
+    try:
+        from ui.model_panel import ModelPanel
+        from ui.collection_monitor import CollectionMonitorPage
+
+        monkeypatch.setattr(ModelPanel, "AUTO_REFRESH", False)
+        monkeypatch.setattr(CollectionMonitorPage, "AUTO_FETCH_CLOUD", False)
+    except Exception:  # pragma: no cover - 防御性
+        pass
+
     # 云端指令通道默认打桩传输层：任何测试都不应发起真实 HTTP
     # （打桩 requests 而非业务函数，保证 api/device_commands 自身测试仍可替换它）
     try:

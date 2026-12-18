@@ -113,6 +113,24 @@ BROKER_PORT: int = int(os.getenv("MQTT_BROKER_PORT", "1883"))
 STATUS_INTERVAL: int = int(os.getenv("MQTT_STATUS_INTERVAL", "30"))
 
 
+def reload_env_constants() -> dict[str, str]:
+    """从当前 os.environ 热重载模块级 MQTT 配置常量。"""
+    global DEVICE_ID, DEVICE_SECRET, BROKER_HOST, BROKER_PORT, STATUS_INTERVAL
+
+    DEVICE_ID = os.getenv("MQTT_DEVICE_ID", "")
+    DEVICE_SECRET = os.getenv("MQTT_DEVICE_SECRET", "")
+    BROKER_HOST = os.getenv("MQTT_BROKER_HOST", "green-tracker.cn")
+    BROKER_PORT = int(os.getenv("MQTT_BROKER_PORT", "1883"))
+    STATUS_INTERVAL = int(os.getenv("MQTT_STATUS_INTERVAL", "30"))
+    return {
+        "MQTT_DEVICE_ID": DEVICE_ID,
+        "MQTT_DEVICE_SECRET": DEVICE_SECRET,
+        "MQTT_BROKER_HOST": BROKER_HOST,
+        "MQTT_BROKER_PORT": str(BROKER_PORT),
+        "MQTT_STATUS_INTERVAL": str(STATUS_INTERVAL),
+    }
+
+
 def _get_local_ip() -> str:
     """获取本机公网/局域网 IP。"""
     try:

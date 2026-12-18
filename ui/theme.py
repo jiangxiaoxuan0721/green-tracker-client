@@ -37,31 +37,31 @@ class Theme:
 
 THEMES = {
     "light": Theme(
-        bg="#F5F5F5", surface="#FFFFFF", surface_alt="#EFF6F7", border="#BDBDBD",
-        text="#2D2D2D", text_muted="#757575", text_on_accent="#FFFFFF",
-        accent="#4A90A4", accent_hover="#3D7A8C", success="#66BB6A",
-        warning="#FFA726", danger="#EF5350",
-        nav_bg="#FFFFFF", nav_text="#2D2D2D", nav_active_bg="#4A90A4",
+        bg="#F2F6FA", surface="#FFFFFF", surface_alt="#EAF1F6", border="#D3DEE7",
+        text="#1E2A35", text_muted="#5D6D7B", text_on_accent="#FFFFFF",
+        accent="#2E7D8C", accent_hover="#246674", success="#2E9B6A",
+        warning="#D98A2B", danger="#D95D5D",
+        nav_bg="#FFFFFF", nav_text="#2B3945", nav_active_bg="#2E7D8C",
         nav_active_text="#FFFFFF", statusbar_bg="#FFFFFF",
-        card_bg="#FFFFFF", card_border="#BDBDBD",
+        card_bg="#FFFFFF", card_border="#D3DEE7",
     ),
     "dark_sidebar": Theme(
-        bg="#F5F5F5", surface="#FFFFFF", surface_alt="#EFF6F7", border="#BDBDBD",
-        text="#2D2D2D", text_muted="#757575", text_on_accent="#FFFFFF",
-        accent="#4A90A4", accent_hover="#3D7A8C", success="#66BB6A",
-        warning="#FFA726", danger="#EF5350",
-        nav_bg="#2D2D2D", nav_text="#CFD8DA", nav_active_bg="#4A90A4",
+        bg="#F2F6FA", surface="#FFFFFF", surface_alt="#EAF1F6", border="#D3DEE7",
+        text="#1E2A35", text_muted="#5D6D7B", text_on_accent="#FFFFFF",
+        accent="#2E7D8C", accent_hover="#246674", success="#2E9B6A",
+        warning="#D98A2B", danger="#D95D5D",
+        nav_bg="#16212B", nav_text="#C5D1DB", nav_active_bg="#2E7D8C",
         nav_active_text="#FFFFFF", statusbar_bg="#FFFFFF",
-        card_bg="#FFFFFF", card_border="#BDBDBD",
+        card_bg="#FFFFFF", card_border="#D3DEE7",
     ),
     "dark": Theme(
-        bg="#1E2A2E", surface="#26363B", surface_alt="#314449", border="#3A4A4F",
-        text="#E3EBEC", text_muted="#C7D5D8", text_on_accent="#FFFFFF",
-        accent="#5BAFC6", accent_hover="#7FC4D6", success="#66BB6A",
-        warning="#FFB74D", danger="#EF6B65",
-        nav_bg="#171F22", nav_text="#CFD8DA", nav_active_bg="#4A90A4",
-        nav_active_text="#FFFFFF", statusbar_bg="#26363B",
-        card_bg="#26363B", card_border="#3A4A4F",
+        bg="#0F171F", surface="#17232D", surface_alt="#1F2E3A", border="#2C3E4D",
+        text="#E6EEF3", text_muted="#9FB0BD", text_on_accent="#F8FCFD",
+        accent="#48A9B8", accent_hover="#66C3D0", success="#4CAF7A",
+        warning="#E6A84A", danger="#E06C6C",
+        nav_bg="#0A1117", nav_text="#B7C6D1", nav_active_bg="#266E79",
+        nav_active_text="#F8FCFD", statusbar_bg="#111A22",
+        card_bg="#17232D", card_border="#2C3E4D",
     ),
 }
 
@@ -125,6 +125,19 @@ QLineEdit, QComboBox, QPlainTextEdit {{
 }}
 QStatusBar {{ background: {t.statusbar_bg}; color: {t.text}; }}
 QToolTip {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.border}; }}
+QMenu {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.border}; padding: 4px; }}
+QMenu::item {{ padding: 6px 18px; border-radius: 4px; }}
+QMenu::item:selected {{ background: {t.accent}; color: {t.text_on_accent}; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {t.border}; min-height: 30px; border-radius: 4px; }}
+QScrollBar::handle:vertical:hover {{ background: {t.accent}; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {t.border}; min-width: 30px; border-radius: 4px; }}
+QScrollBar::handle:horizontal:hover {{ background: {t.accent}; }}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; }}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
 """
 
 
