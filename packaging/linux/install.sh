@@ -14,14 +14,14 @@ APP_NAME="gtclient"
 LEGACY_APP_NAME="green-tracker-client"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-MIN_PYTHON="3.10"
+SUPPORTED_PYTHON="3.10–3.12"
 
 SOURCE_DIR="$REPO_ROOT"
 PREFIX="${PREFIX:-$HOME/.local/share/$APP_NAME}"
 BIN_DIR="${BIN_DIR:-$HOME/.local/bin}"
 APPLICATIONS_DIR="${APPLICATIONS_DIR:-$HOME/.local/share/applications}"
 CONFIG_DIR="${CONFIG_DIR:-}"
-PYTHON="${PYTHON:-python3}"
+PYTHON="${PYTHON:-}"
 IN_PLACE=0
 NO_CONFIG=0
 
@@ -57,9 +57,19 @@ log() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m错误:\033[0m %s\n' "$*" >&2; exit 1; }
 
 # ---------------------------------------------------------------- 前置检查
-command -v "$PYTHON" >/dev/null 2>&1 || die "未找到 $PYTHON，请先安装 Python $MIN_PYTHON 及以上"
-"$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' \
-    || die "Python 版本过低，需要 $MIN_PYTHON 及以上（当前: $("$PYTHON" -V 2>&1)）"
+supports_inference() {
+    command -v "$1" >/dev/null 2>&1 && "$1" -c 'import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 12) and sys.maxsize > 2**32 else 1)'
+}
+if [[ -z "$PYTHON" ]]; then
+    for candidate in python3 python3.12 python3.11 python3.10; do
+        if supports_inference "$candidate"; then
+            PYTHON="$candidate"
+            break
+        fi
+    done
+fi
+[[ -n "$PYTHON" ]] && supports_inference "$PYTHON" \
+    || die "ONNX Runtime 1.17.3 需要 64 位 Python $SUPPORTED_PYTHON，可用 --python 指定解释器"
 command -v tar >/dev/null 2>&1 || die "未找到 tar"
 
 # ---------------------------------------------------------------- 应用文件
@@ -73,7 +83,7 @@ else
     tar -C "$SOURCE_DIR" \
         --exclude=./.git --exclude=./tests --exclude=./doc \
         --exclude=./dist --exclude=./build --exclude=./.pytest_cache \
-        --exclude=./.venv --exclude=./.env \
+        --exclude=./.venv --exclude=./.cache --exclude=./.env \
         --exclude=__pycache__ --exclude='*.pyc' --exclude='*.pyo' \
         -cf - . | tar -C "$PREFIX" -xf -
 fi

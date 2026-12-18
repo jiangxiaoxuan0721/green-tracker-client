@@ -380,13 +380,18 @@ def cmd_reboot(params: dict) -> dict:
 
 
 @CommandHandler.register("set_config", visibility=VISIBILITY_EXTENSION, enabled=True,
-                         description="设置/更新设备配置 —— 拓展指令（占位实现，语义未定型）")
+                         description="设置/更新设备配置，可调整活动模型告警阈值")
 def cmd_set_config(params: dict) -> dict:
-    """设置/更新设备配置（占位实现）。"""
+    """可通过 threshold 更新活动模型的告警阈值。"""
     key = params.get("key")
     value = params.get("value")
     if not key or value is None:
         raise ValueError("缺少参数 key 或 value")
+
+    if key == "threshold":
+        from inference import get_engine
+
+        value = get_engine().set_threshold(value)
 
     logger.info(f"配置已更新: {key}={value}")
     return {"message": "配置更新成功", "key": key, "value": value}
@@ -946,3 +951,6 @@ def __get_device_id() -> str:
     import os
 
     return os.getenv("MQTT_DEVICE_ID", "unknown_device")
+
+
+import inference.commands  # noqa: E402,F401 - 注册模型管理指令

@@ -28,7 +28,7 @@ echo "==> 版本: $VERSION"
 tar -C "$REPO_ROOT" \
     --exclude=./.git --exclude=./tests --exclude=./doc \
     --exclude=./dist --exclude=./build --exclude=./.pytest_cache \
-    --exclude=./.venv --exclude=./.env \
+    --exclude=./.venv --exclude=./.cache --exclude=./.env \
     --exclude=__pycache__ --exclude='*.pyc' --exclude='*.pyo' \
     -cf - . | tar -C "$STAGE/opt/$APP_NAME" -xf -
 

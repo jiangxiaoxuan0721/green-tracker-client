@@ -13,6 +13,10 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtGui import QBrush, QColor
 
 from api.cloud_state import get_cloud_state
+from config import api_timeout
+from inference.manifest import write_json
+from inference.pipeline import pending_reports, report_image
+from storage import paths
 
 
 # 设计系统
@@ -57,8 +61,7 @@ class UploadWorker(threading.Thread):
     def _save_image_status(self, status: dict):
         """保存图片上传状态"""
         try:
-            with open(self.image_status_file, 'w', encoding='utf-8') as f:
-                json.dump(status, f, ensure_ascii=False, indent=2)
+            write_json(self.image_status_file, status)
         except Exception as e:
             print(f"保存图片状态失败: {e}")
 
@@ -110,13 +113,16 @@ class UploadWorker(threading.Thread):
         image_status = self._load_image_status()
         pending_images = []
         if os.path.exists(images_dir):
-            image_files = [f for f in os.listdir(images_dir) if f.endswith(('.jpg', '.png', '.jpeg'))]
+            image_files = [f for f in os.listdir(images_dir) if f.lower().endswith(('.jpg', '.png', '.jpeg'))]
             pending_images = [f for f in image_files if not image_status.get(f, {}).get("uploaded", False)]
+        images_to_upload = set(pending_images)
+        reports_to_retry = [image for image in pending_reports(self.session_id)
+                            if image not in images_to_upload]
 
         # 统一总量 = 数值待上传 + 文件待上传
         total_numeric = len(pending_rows)
         total_files = len(pending_images)
-        grand_total = total_numeric + total_files
+        grand_total = total_numeric + total_files + len(reports_to_retry)
 
         if grand_total == 0:
             self.finished_callback(results)
@@ -207,8 +213,11 @@ class UploadWorker(threading.Thread):
                         file_path=img_path,
                         session_id=self.session_id,
                         data_subtype=subtype,
-                        description=img_file
+                        description=img_file,
+                        timeout=api_timeout(),
                     )
+                    if isinstance(result, dict) and result.get("code", 200) != 200:
+                        raise RuntimeError(result.get("message") or "图片上传失败")
                     results["success"] += 1
                     results["details"].append({
                         "type": "file",
@@ -220,6 +229,7 @@ class UploadWorker(threading.Thread):
                         "uploaded": True,
                         "upload_time": datetime.now().isoformat()
                     }
+                    self._save_image_status(image_status)
                 except Exception as e:
                     results["failed"] += 1
                     results["details"].append({
@@ -229,12 +239,31 @@ class UploadWorker(threading.Thread):
                         "error": str(e),
                         "time": datetime.now().strftime("%H:%M:%S")
                     })
+                else:
+                    data = result.get("data", result) if isinstance(result, dict) else {}
+                    raw_data_id = data.get("data_id") if isinstance(data, dict) else None
+                    if report_image(self.session_id, img_file, raw_data_id) is False:
+                        results["details"][-1]["error"] = "推理结果上报失败，见本地推理记录"
 
                 current_global += 1
                 latest_detail = results["details"][-1] if results["details"] else {}
                 self.progress_callback(current_global, grand_total, results["success"], results["failed"], latest_detail)
 
-            self._save_image_status(image_status)
+        # 先前已传的图片只重试推理结果，避免生成第二条原始数据。
+        for image in reports_to_retry:
+            if not self.running:
+                break
+            submitted = report_image(self.session_id, image)
+            succeeded = submitted is not False
+            results["success" if succeeded else "failed"] += 1
+            detail = {"type": "inference", "file": image,
+                      "status": "success" if succeeded else "failed",
+                      "time": datetime.now().strftime("%H:%M:%S")}
+            if not succeeded:
+                detail["error"] = "推理结果上报失败，见本地推理记录"
+            results["details"].append(detail)
+            current_global += 1
+            self.progress_callback(current_global, grand_total, results["success"], results["failed"], detail)
 
         self.finished_callback(results)
 
@@ -255,8 +284,7 @@ class BatchUploadPage(QWidget):
         self.main_window = main_window
         self.session_id = task.get("id", "")
         self.session_name = task.get("mission_name", "未命名")
-        self.base_dir = os.path.expanduser("~/green_tracker_data")
-        self.data_dir = os.path.join(self.base_dir, self.session_id)
+        self.data_dir = paths.session_dir(self.session_id)
         self.worker = None
 
         # 连接信号
@@ -447,11 +475,12 @@ class BatchUploadPage(QWidget):
         # 扫描图片
         images_dir = os.path.join(self.data_dir, "images")
         image_status_file = os.path.join(self.data_dir, "images_status.json")
+        image_files = []
+        image_status = {}
         if os.path.exists(images_dir):
-            image_files = [f for f in os.listdir(images_dir) if f.endswith(('.jpg', '.png', '.jpeg'))]
+            image_files = [f for f in os.listdir(images_dir) if f.lower().endswith(('.jpg', '.png', '.jpeg'))]
 
             # 加载图片上传状态
-            image_status = {}
             if os.path.exists(image_status_file):
                 try:
                     with open(image_status_file, 'r', encoding='utf-8') as f:
@@ -466,9 +495,12 @@ class BatchUploadPage(QWidget):
                 else:
                     pending_files += 1
 
-        total_pending = pending_numeric + pending_files
+        pending_images = {image for image in image_files if not image_status.get(image, {}).get("uploaded", False)}
+        pending_inference = sum(image not in pending_images for image in pending_reports(self.session_id))
+        total_pending = pending_numeric + pending_files + pending_inference
         self.info_label.setText(
-            f"待上传: {total_pending} 项 (数字数据: {pending_numeric}, 图片: {pending_files})\n"
+            f"待上传: {total_pending} 项 (数字数据: {pending_numeric}, 图片: {pending_files}, "
+            f"推理结果: {pending_inference})\n"
             f"已上传: {uploaded_numeric + uploaded_files} 项"
         )
         self.btn_upload.setEnabled(total_pending > 0)

@@ -34,29 +34,30 @@ function Write-Step($msg) { Write-Host "==> $msg" -ForegroundColor Green }
 # ---------------------------------------------------------------- Python
 $pythonExe = $null
 $pythonArgs = @()
-foreach ($candidate in @('py', 'python', 'python3')) {
-    $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
+foreach ($candidate in @('py -3.12', 'py -3.11', 'py -3.10', 'python3.12', 'python3.11', 'python3.10', 'python', 'python3')) {
+    $name, $version = $candidate.Split(' ', 2)
+    $cmd = Get-Command $name -ErrorAction SilentlyContinue
     if (-not $cmd) { continue }
     $prefix = @()
-    if ($candidate -eq 'py') { $prefix = @('-3') }
+    if ($version) { $prefix = @($version) }
     try {
-        $probeArgs = @($prefix) + @('-c', "import sys; print('%d.%d' % sys.version_info[:2])")
-        $ver = & $cmd.Source @probeArgs 2>$null
+        $probeArgs = @($prefix) + @('-c', "import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 12) and sys.maxsize > 2**32 else 1)")
+        & $cmd.Source @probeArgs 2>$null
     } catch { continue }
-    if ($ver -and ([version]$ver -ge [version]'3.10')) {
+    if ($LASTEXITCODE -eq 0) {
         $pythonExe = $cmd.Source
         $pythonArgs = @($prefix)
         break
     }
 }
-if (-not $pythonExe) { throw "Python 3.10+ not found - install it first (https://www.python.org/downloads/)" }
+if (-not $pythonExe) { throw "64-bit Python 3.10 to 3.12 is required for ONNX Runtime 1.17.3 (https://www.python.org/downloads/)" }
 Write-Step ("Using Python: " + (@($pythonExe) + $pythonArgs -join ' '))
 
 # ---------------------------------------------------------------- app files
 Write-Step "Installing app to: $InstallDir"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $exclude = @('.git', 'tests', 'doc', 'dist', 'build', '.pytest_cache',
-             '.venv', '__pycache__', '.env')
+             '.venv', '.cache', '__pycache__', '.env')
 Get-ChildItem -Path $SourceDir -Force | Where-Object { $exclude -notcontains $_.Name } |
     ForEach-Object {
         Copy-Item -Path $_.FullName -Destination $InstallDir -Recurse -Force
@@ -66,9 +67,11 @@ Get-ChildItem -Path $SourceDir -Force | Where-Object { $exclude -notcontains $_.
 Write-Step "Creating virtual environment and installing dependencies"
 $venvArgs = @($pythonArgs) + @('-m', 'venv', (Join-Path $InstallDir '.venv'))
 & $pythonExe @venvArgs
+if ($LASTEXITCODE -ne 0) { throw 'Creating the virtual environment failed' }
 $venvPython = Join-Path $InstallDir '.venv\Scripts\python.exe'
 & $venvPython -m pip install --upgrade pip -q
 & $venvPython -m pip install -r (Join-Path $InstallDir 'requirements.txt') -q
+if ($LASTEXITCODE -ne 0) { throw 'Installing GTClient dependencies failed' }
 
 # ---------------------------------------------------------------- launcher
 $launcher = Join-Path $InstallDir "$AppName.cmd"

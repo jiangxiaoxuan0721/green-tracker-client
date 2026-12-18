@@ -15,6 +15,7 @@ from __future__ import annotations
 import time
 from typing import Callable, Optional
 
+from inference.pipeline import infer_and_report
 from storage.batch import SessionStore
 
 from .models.data_types import DataSubType
@@ -80,8 +81,9 @@ class SessionCollector:
                 self.store.append_numeric(record)
                 written += 1
             elif isinstance(record, LocalFileRecord):
-                # 文件已由设备自身写入 images 目录，此处仅计数
+                # 文件已由设备写入 images 目录，推理失败不影响采集计数。
                 written += 1
+                infer_and_report(self.session_id, record)
         return written
 
     # -----------------------------------------------------------------

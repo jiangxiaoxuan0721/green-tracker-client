@@ -25,7 +25,7 @@ fi
 EXCLUDES=(
     --exclude=./.git --exclude=./tests --exclude=./doc
     --exclude=./dist --exclude=./build --exclude=./.pytest_cache
-    --exclude=./.venv --exclude=./.env
+    --exclude=./.venv --exclude=./.cache --exclude=./.env
     --exclude=__pycache__ --exclude='*.pyc' --exclude='*.pyo'
 )
 

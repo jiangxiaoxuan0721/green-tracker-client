@@ -76,6 +76,11 @@ def api_base_url() -> str:
     return (os.getenv("API_BASE_URL") or DEFAULT_API_BASE_URL).rstrip("/")
 
 
+def edge_algorithm_id() -> str:
+    """需要在客户端启动时同步部署版本的算法 ID。"""
+    return os.getenv("GT_EDGE_ALGORITHM_ID", "").strip()
+
+
 def secret_key() -> Optional[str]:
     """云端 API 鉴权密钥（未配置时返回 None）。"""
     return os.getenv("SECRET_KEY")

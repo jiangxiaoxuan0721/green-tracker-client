@@ -14,7 +14,9 @@ def upload_file_data(
     description: str | None = None,
     location_geom: str | None = None,
     altitude_m: float | None = None,
-    heading: float | None = None
+    heading: float | None = None,
+    *,
+    timeout: float | None = None,
 ) -> dict:
     """
     上传文件类型数据（图像、视频等）
@@ -61,7 +63,7 @@ def upload_file_data(
     if heading is not None:
         data["heading"] = heading
 
-    response = requests.post(url, headers=headers, files=files, data=data)
+    response = requests.post(url, headers=headers, files=files, data=data, timeout=timeout)
     response.raise_for_status()
     return response.json()
 

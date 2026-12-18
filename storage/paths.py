@@ -22,6 +22,11 @@ DATA_CSV_FILENAME = "data.csv"
 META_FILENAME = "meta.json"
 IMAGES_DIRNAME = "images"
 IMAGE_STATUS_FILENAME = "images_status.json"
+MODELS_DIRNAME = "models"
+MANIFEST_CACHE_FILENAME = "manifest_cache.json"
+INFERENCE_DIRNAME = "inference"
+MODEL_ARCHES = ("resnet50", "vit_b16", "generic")
+MODEL_PRECISIONS = ("fp32", "bf16", "fp16", "int8")
 
 
 def data_root() -> str:
@@ -63,3 +68,30 @@ def images_dir(session_id: str) -> str:
 def images_status_json(session_id: str) -> str:
     """会话图片上传状态文件路径。"""
     return os.path.join(session_dir(session_id), IMAGE_STATUS_FILENAME)
+
+
+def models_root() -> str:
+    return os.path.join(data_root(), MODELS_DIRNAME)
+
+
+def model_dir(arch: str, precision: str) -> str:
+    if arch not in MODEL_ARCHES or precision not in MODEL_PRECISIONS:
+        raise ValueError(f"不支持的模型版本: {arch}/{precision}")
+    return os.path.join(models_root(), arch, precision)
+
+
+def model_file(directory: str, filename: str) -> str:
+    return os.path.join(directory, filename)
+
+
+def manifest_cache_json() -> str:
+    return os.path.join(models_root(), MANIFEST_CACHE_FILENAME)
+
+
+def inference_dir(session_id: str) -> str:
+    return os.path.join(session_dir(session_id), INFERENCE_DIRNAME)
+
+
+def inference_json(session_id: str, image_name: str) -> str:
+    stem = os.path.splitext(os.path.basename(image_name))[0]
+    return os.path.join(inference_dir(session_id), f"{stem}.json")

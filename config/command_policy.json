@@ -3,5 +3,9 @@
   "terminal_reset": false,
   "terminal_interrupt": false,
   "reboot": false,
-  "set_config": false
+  "set_config": false,
+  "list_models": true,
+  "load_model": true,
+  "unload_model": true,
+  "get_inference_stats": true
 }

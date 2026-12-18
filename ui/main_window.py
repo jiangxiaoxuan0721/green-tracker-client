@@ -135,6 +135,12 @@ class HomePage(QWidget):
         self.btn_mqtt.clicked.connect(self.show_mqtt_panel)
         btn_layout.addWidget(self.btn_mqtt)
 
+        btn_models = QPushButton("模型管理")
+        btn_models.setFixedHeight(40)
+        btn_models.setStyleSheet(self.btn_mqtt.styleSheet())
+        btn_models.clicked.connect(self.main_window.show_model_panel_page)
+        btn_layout.addWidget(btn_models)
+
         btn_layout.addStretch()
         layout.addLayout(btn_layout)
 
@@ -334,6 +340,7 @@ class MainWindow(QWidget):
         # 云端任务缓存（仅包含从API获取的真实任务）
         self._cloud_tasks: list[dict] = []
         self.init_ui()
+        self._start_edge_deployment()
 
     def scan_devices_on_init(self):
         """初始化时扫描设备"""
@@ -386,6 +393,7 @@ class MainWindow(QWidget):
         self.device_manager_page = None
         self.device_assign_page = None
         self.mqtt_panel_page = None
+        self.model_panel_page = None
 
         # 将主页添加到堆栈
         self.stack.addWidget(self.home_page)
@@ -469,3 +477,30 @@ class MainWindow(QWidget):
             self.mqtt_panel_page = MqttPanel(self)
             self.stack.addWidget(self.mqtt_panel_page)
         self.stack.setCurrentWidget(self.mqtt_panel_page)
+
+    def _get_model_panel(self):
+        if self.model_panel_page is None:
+            from ui.model_panel import ModelPanel
+
+            self.model_panel_page = ModelPanel(self)
+            self.stack.addWidget(self.model_panel_page)
+        return self.model_panel_page
+
+    def _start_edge_deployment(self):
+        from inference.manifest import load_cached_manifest
+
+        cached = load_cached_manifest()
+        algorithm_id = config.edge_algorithm_id() or cached.get("algorithm_id")
+        if algorithm_id:
+            self._get_model_panel().start_deployment(algorithm_id)
+
+    def show_model_panel_page(self):
+        self.stack.setCurrentWidget(self._get_model_panel())
+
+    def closeEvent(self, event):
+        if self.model_panel_page is not None and self.model_panel_page.busy:
+            self.stack.setCurrentWidget(self.model_panel_page)
+            self.model_panel_page.message.setText("模型操作仍在进行，请等待完成后关闭")
+            event.ignore()
+            return
+        super().closeEvent(event)

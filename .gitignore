@@ -45,7 +45,8 @@ reports/
 /mqtt_docker_example
 
 # 过程文档（仅本地留存，不入库）
-doc/
+/doc/*
+!/doc/edge_offline_verification.md
 
 # Python
 __pycache__/
