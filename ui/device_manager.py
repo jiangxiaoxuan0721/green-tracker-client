@@ -13,19 +13,7 @@ from PyQt6.QtGui import QColor, QPalette
 from device import scan_devices, get_device_state_manager, DeviceStatus
 
 
-COLORS = {
-    "bg": "#FAFAFA",
-    "card": "#FFFFFF",
-    "text_primary": "#2D2D2D",
-    "text_secondary": "#757575",
-    "border": "#BDBDBD",
-    "accent": "#4A90A4",
-    "accent_hover": "#3D7A8C",
-    "success": "#66BB6A",
-    "warning": "#FFA726",
-    "danger": "#EF5350",
-    "muted": "#BDBDBD",
-}
+from ui.theme import LEGACY_COLORS as COLORS
 
 
 class ScanDevicesThread(QThread):
@@ -118,7 +106,7 @@ class DeviceManagerPage(QWidget):
         title_layout = QHBoxLayout()
 
         page_title = QLabel("执行单元管理")
-        page_title.setStyleSheet("font-size: 20px; font-weight: 600; color: #2D2D2D;")
+        page_title.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {COLORS['text_primary']};")
         title_layout.addWidget(page_title)
 
         title_layout.addStretch()
@@ -437,7 +425,7 @@ class DeviceManagerPage(QWidget):
             }}
             #{object_name}:hover {{
                 border-color: {COLORS['accent']};
-                background-color: #F8FCFD;
+                background-color: {COLORS['surface_alt']};
             }}
         """)
 
@@ -471,7 +459,7 @@ class DeviceManagerPage(QWidget):
         status_badge.setStyleSheet(f"""
             font-size: 12px;
             color: {COLORS['text_secondary']};
-            background-color: #F5F5F5;
+            background-color: {COLORS['bg']};
             padding: 2px 8px;
             border-radius: 4px;
         """)

@@ -3,6 +3,7 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLa
 from PyQt6.QtCore import QThread, pyqtSignal
 from api import upload_numeric_data, upload_file_data
 from api.cloud_state import get_cloud_state
+from ui.theme import LEGACY_COLORS as COLORS
 
 
 class UploadDataThread(QThread):
@@ -45,17 +46,17 @@ class UploadPage(QWidget):
 
     def init_ui(self):
         # 下拉框样式 - 提高对比度
-        self.setStyleSheet("""
+        self.setStyleSheet(f"""
             QComboBox {
-                background-color: #FFFFFF;
-                color: #2D2D2D;
-                border: 2px solid #BDBDBD;
+                background-color: {COLORS['card']};
+                color: {COLORS['text_primary']};
+                border: 2px solid {COLORS['border']};
                 border-radius: 4px;
                 padding: 4px 8px;
                 font-size: 13px;
             }
             QComboBox:hover {
-                border-color: #4A90A4;
+                border-color: {COLORS['accent']};
             }
             QComboBox::drop-down {
                 border: none;
@@ -66,25 +67,25 @@ class UploadPage(QWidget):
                 height: 12px;
             }
             QComboBox QAbstractItemView {
-                background-color: #FFFFFF;
-                color: #2D2D2D;
-                selection-background-color: #4A90A4;
-                selection-color: #FFFFFF;
-                border: 1px solid #BDBDBD;
+                background-color: {COLORS['card']};
+                color: {COLORS['text_primary']};
+                selection-background-color: {COLORS['accent']};
+                selection-color: {COLORS['card']};
+                border: 1px solid {COLORS['border']};
             }
             QLineEdit {
-                background-color: #FFFFFF;
-                color: #2D2D2D;
-                border: 2px solid #BDBDBD;
+                background-color: {COLORS['card']};
+                color: {COLORS['text_primary']};
+                border: 2px solid {COLORS['border']};
                 border-radius: 4px;
                 padding: 4px 8px;
                 font-size: 13px;
             }
             QLineEdit:hover {
-                border-color: #4A90A4;
+                border-color: {COLORS['accent']};
             }
             QLineEdit:focus {
-                border-color: #4A90A4;
+                border-color: {COLORS['accent']};
             }
         """)
 
@@ -96,7 +97,7 @@ class UploadPage(QWidget):
 
         # 页面标题
         page_title = QLabel("上传数据")
-        page_title.setStyleSheet("font-size: 20px; font-weight: 600; color: #2D2D2D;")
+        page_title.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {COLORS['text_primary']};")
         title_layout.addWidget(page_title)
 
         title_layout.addStretch()
@@ -150,16 +151,16 @@ class UploadPage(QWidget):
         self.btn_select_file = QPushButton("浏览...")
         self.btn_select_file.setFixedHeight(40)
         self.btn_select_file.setMinimumWidth(90)
-        self.btn_select_file.setStyleSheet("""
+        self.btn_select_file.setStyleSheet(f"""
             QPushButton {
                 font-size: 13px;
                 padding: 6px 12px;
-                background-color: #FFFFFF;
-                color: #2D2D2D;
-                border: 2px solid #BDBDBD;
+                background-color: {COLORS['card']};
+                color: {COLORS['text_primary']};
+                border: 2px solid {COLORS['border']};
                 border-radius: 4px;
             }
-            QPushButton:hover { background-color: #F5F5F5; }
+            QPushButton:hover { background-color: {COLORS['bg']}; }
         """)
         self.btn_select_file.clicked.connect(self.select_file)
         file_btn_layout.addWidget(self.btn_select_file)
@@ -192,16 +193,16 @@ class UploadPage(QWidget):
         self.btn_upload = QPushButton("上传数据")
         self.btn_upload.setFixedHeight(40)
         self.btn_upload.setMinimumWidth(120)
-        self.btn_upload.setStyleSheet("""
+        self.btn_upload.setStyleSheet(f"""
             QPushButton {
                 font-size: 15px;
                 padding: 8px 20px;
-                background-color: #FF9800;
+                background-color: {COLORS['warning_strong']};
                 color: white;
-                border: 2px solid #BDBDBD;
+                border: 2px solid {COLORS['border']};
                 border-radius: 4px;
             }
-            QPushButton:hover { background-color: #F57C00; }
+            QPushButton:hover { background-color: {COLORS['warning_hover']}; }
         """)
         self.btn_upload.clicked.connect(self.upload_data)
         layout.addWidget(self.btn_upload)

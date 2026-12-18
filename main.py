@@ -32,6 +32,7 @@ def _apply_light_theme(app: QApplication) -> None:
     让系统主题不再影响未显式着色的控件（下拉列表、Tooltip、系统对话框等）。
     """
     if "Fusion" in QStyleFactory.keys():
+        app.setStyleSheet("")
         app.setStyle("Fusion")
     palette = app.palette()
     for role, color in _LIGHT_PALETTE.items():

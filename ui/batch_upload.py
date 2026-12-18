@@ -20,19 +20,7 @@ from storage import paths
 
 
 # 设计系统
-COLORS = {
-    "bg": "#FAFAFA",
-    "card": "#FFFFFF",
-    "text_primary": "#2D2D2D",
-    "text_secondary": "#757575",
-    "border": "#BDBDBD",
-    "accent": "#4A90A4",
-    "accent_hover": "#3D7A8C",
-    "success": "#66BB6A",
-    "warning": "#FFA726",
-    "danger": "#EF5350",
-    "muted": "#BDBDBD",
-}
+from ui.theme import LEGACY_COLORS as COLORS
 
 
 class UploadWorker(threading.Thread):
@@ -424,7 +412,7 @@ class BatchUploadPage(QWidget):
                 border: 2px solid {COLORS['border']};
                 border-radius: 4px;
             }}
-            QPushButton:hover {{ background-color: #D74340; }}
+            QPushButton:hover {{ background-color: {COLORS['danger']}; }}
         """)
         self.btn_stop.setEnabled(False)
         self.btn_stop.clicked.connect(self.stop_upload)
@@ -553,9 +541,9 @@ class BatchUploadPage(QWidget):
             status = latest_detail.get("status", "")
             status_item = QTableWidgetItem("成功" if status == "success" else "失败")
             if status == "success":
-                status_item.setBackground(QBrush(QColor("#c8e6c9")))
+                status_item.setBackground(QBrush(QColor(COLORS['status_ok'])))
             else:
-                status_item.setBackground(QBrush(QColor("#ffcdd2")))
+                status_item.setBackground(QBrush(QColor(COLORS['status_bad'])))
             self.detail_table.setItem(row, 3, status_item)
 
             error = latest_detail.get("error", "")
@@ -605,9 +593,9 @@ class BatchUploadPage(QWidget):
             status = detail.get("status", "")
             status_item = QTableWidgetItem("成功" if status == "success" else "失败")
             if status == "success":
-                status_item.setBackground(QBrush(QColor("#c8e6c9")))
+                status_item.setBackground(QBrush(QColor(COLORS['status_ok'])))
             else:
-                status_item.setBackground(QBrush(QColor("#ffcdd2")))
+                status_item.setBackground(QBrush(QColor(COLORS['status_bad'])))
             self.detail_table.setItem(row, 3, status_item)
 
             error = detail.get("error", "")

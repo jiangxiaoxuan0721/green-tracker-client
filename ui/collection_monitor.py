@@ -14,19 +14,7 @@ from device import get_task_manager
 
 
 # 设计系统
-COLORS = {
-    "bg": "#FAFAFA",
-    "card": "#FFFFFF",
-    "text_primary": "#2D2D2D",
-    "text_secondary": "#757575",
-    "border": "#BDBDBD",
-    "accent": "#4A90A4",
-    "accent_hover": "#3D7A8C",
-    "success": "#66BB6A",
-    "warning": "#FFA726",
-    "danger": "#EF5350",
-    "muted": "#BDBDBD",
-}
+from ui.theme import LEGACY_COLORS as COLORS
 
 
 class TaskCard(QFrame):
@@ -82,7 +70,7 @@ class TaskCard(QFrame):
         self.status_label.setStyleSheet(f"""
             font-size: 12px;
             color: {COLORS['text_secondary']};
-            background-color: #F5F5F5;
+            background-color: {COLORS['bg']};
             padding: 2px 8px;
             border-radius: 4px;
         """)
@@ -144,7 +132,7 @@ class TaskCard(QFrame):
                 border: 2px solid {COLORS['border']};
                 border-radius: 6px;
             }}
-            QPushButton:hover {{ background-color: #57A65A; border-color: {COLORS['success']}; }}
+            QPushButton:hover {{ background-color: {COLORS['hover_success']}; border-color: {COLORS['success']}; }}
         """)
         self.btn_toggle.clicked.connect(self.toggle)
         bottom_layout.addWidget(self.btn_toggle)
@@ -186,7 +174,7 @@ class TaskCard(QFrame):
                 border: 2px solid {COLORS['border']};
                 border-radius: 6px;
             }}
-            QPushButton:hover {{ background-color: #D74340; border-color: {COLORS['danger']}; }}
+            QPushButton:hover {{ background-color: {COLORS['hover_danger']}; border-color: {COLORS['danger']}; }}
         """)
         self.status_label.setText("采集中")
         self.status_label.setStyleSheet(f"""
@@ -231,13 +219,13 @@ class TaskCard(QFrame):
                 border: 2px solid {COLORS['border']};
                 border-radius: 6px;
             }}
-            QPushButton:hover {{ background-color: #57A65A; border-color: {COLORS['success']}; }}
+            QPushButton:hover {{ background-color: {COLORS['hover_success']}; border-color: {COLORS['success']}; }}
         """)
         self.status_label.setText("已停止")
         self.status_label.setStyleSheet(f"""
             font-size: 12px;
             color: {COLORS['text_secondary']};
-            background-color: #F5F5F5;
+            background-color: {COLORS['bg']};
             padding: 2px 8px;
             border-radius: 4px;
         """)

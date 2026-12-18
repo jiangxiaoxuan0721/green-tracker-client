@@ -21,40 +21,29 @@ from inference.downloader import (
 from inference.manifest import deployed_model, fetch_edge_algorithms, fetch_manifest, load_cached_manifest, select_model
 from inference.metrics import rss_snapshot
 from storage import paths
+from ui.theme import tokens
 
 
-_MODEL_SELECTOR_STYLE = """
-QComboBox {
-    color: #25363C;
-    background-color: #FFFFFF;
-    border: 1px solid #AABFC3;
+def _model_selector_style() -> str:
+    t = tokens()
+    return f"""
+QComboBox {{
+    color: {t.text};
+    background-color: {t.surface};
+    border: 1px solid {t.border};
     border-radius: 4px;
     padding: 4px 10px;
     min-height: 22px;
-}
-QComboBox:hover, QComboBox:focus {
-    border-color: #4A90A4;
-}
-QComboBox:disabled {
-    color: #52656B;
-    background-color: #F1F5F5;
-}
-QComboBox QAbstractItemView {
-    color: #25363C;
-    background-color: #FFFFFF;
-    selection-color: #16353E;
-    selection-background-color: #D9EFF3;
-    border: 1px solid #AABFC3;
-}
-QComboBox QListView::item {
-    color: #25363C;
-    background-color: #FFFFFF;
-    padding: 4px 8px;
-}
-QComboBox QListView::item:selected {
-    color: #16353E;
-    background-color: #D9EFF3;
-}
+}}
+QComboBox:hover, QComboBox:focus {{ border-color: {t.accent}; }}
+QComboBox:disabled {{ color: {t.text_muted}; background-color: {t.surface_alt}; }}
+QComboBox QAbstractItemView {{
+    color: {t.text}; background-color: {t.surface};
+    selection-color: {t.text}; selection-background-color: {t.surface_alt};
+    border: 1px solid {t.border};
+}}
+QComboBox QListView::item {{ color: {t.text}; background-color: {t.surface}; padding: 4px 8px; }}
+QComboBox QListView::item:selected {{ color: {t.text}; background-color: {t.surface_alt}; }}
 """
 _DOWNLOAD_STAGES = {
     "prepare": "检查清单与本地缓存",
@@ -139,7 +128,7 @@ class ModelPanel(QWidget):
         self.download_queue: list[dict] = []
         self._auto_refreshed = False
         self.cards: dict[tuple[str, str], QFrame] = {}
-        self.setStyleSheet(_MODEL_SELECTOR_STYLE)
+        self.setStyleSheet(_model_selector_style())
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -225,9 +214,10 @@ class ModelPanel(QWidget):
         self.download_bar.setAccessibleName("模型下载进度")
         self.download_bar.setTextVisible(False)
         self.download_bar.setFixedHeight(10)
-        self.download_bar.setStyleSheet("""
-            QProgressBar { background: #E4EEEE; border: 1px solid #AABFC3; border-radius: 4px; }
-            QProgressBar::chunk { background: #298095; border-radius: 3px; }
+        t = tokens()
+        self.download_bar.setStyleSheet(f"""
+            QProgressBar {{ background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 4px; }}
+            QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
         """)
         download_layout.addWidget(self.download_bar)
         self.download_rate_hint = QLabel()

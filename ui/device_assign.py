@@ -10,15 +10,7 @@ from PyQt6.QtGui import QColor
 from device import scan_devices, get_device_state_manager, DeviceStatus
 
 
-COLORS = {
-    "bg": "#FAFAFA",
-    "card": "#FFFFFF",
-    "text_primary": "#2D2D2D",
-    "text_secondary": "#757575",
-    "border": "#BDBDBD",
-    "accent": "#4A90A4",
-    "success": "#66BB6A",
-}
+from ui.theme import LEGACY_COLORS as COLORS
 
 
 class ScanDevicesThread(QThread):
@@ -74,7 +66,7 @@ class DeviceAssignPage(QWidget):
         title_layout = QHBoxLayout()
 
         page_title = QLabel(f"分配执行单元 - {self.session_name}")
-        page_title.setStyleSheet("font-size: 20px; font-weight: 600; color: #2D2D2D;")
+        page_title.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {COLORS['text_primary']};")
         title_layout.addWidget(page_title)
 
         title_layout.addStretch()
@@ -163,7 +155,7 @@ class DeviceAssignPage(QWidget):
                 color: {COLORS['text_primary']};
             }}
             QTableWidget::item:alternate {{
-                background-color: #F5F5F5;
+                background-color: {COLORS['bg']};
             }}
         """)
         

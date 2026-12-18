@@ -32,21 +32,7 @@ from mqtt.manager import MQTTService
 # 样式常量
 # ============================================================
 
-C = {
-    "bg": "#FAFAFA",
-    "card": "#FFFFFF",
-    "text": "#2D2D2D",
-    "text_sub": "#757575",
-    "border": "#BDBDBD",
-    "accent": "#4A90A4",
-    "accent_hover": "#3D7A8C",
-    "success": "#66BB6A",
-    "danger": "#EF5350",
-    "warning": "#FFA726",
-    "muted": "#E0E0E0",
-    "log_bg": "#1E1E1E",
-    "log_text": "#D4D4D4",
-}
+from ui.theme import LEGACY_COLORS as C
 
 STYLES = {
     "panel": f"""
@@ -91,7 +77,7 @@ STYLES = {
             background-color: {C['card']};
             color: {C['text']};
             selection-background-color: {C['accent']};
-            selection-color: #FFFFFF;
+            selection-color: {C['text_on_accent']};
             border: 1px solid {C['border']};
         }}
         QComboBox::item {{
@@ -101,7 +87,7 @@ STYLES = {
         }}
         QComboBox::item:selected {{
             background-color: {C['accent']};
-            color: #FFFFFF;
+            color: {C['text_on_accent']};
         }}
         QTextEdit, QListWidget {{
             font-family: 'JetBrains Mono', 'Consolas', 'Monospace';
@@ -204,7 +190,7 @@ class LogViewer(QTextEdit):
             QTextEdit {{
                 background-color: {C['log_bg']};
                 color: {C['log_text']};
-                border: 1px solid #333333;
+                border: 1px solid {C['log_border']};
                 border-radius: 4px;
                 font-family: 'JetBrains Mono', 'Consolas', monospace;
                 font-size: 12px;
@@ -217,20 +203,20 @@ class LogViewer(QTextEdit):
         ts = datetime.now().strftime("%H:%M:%S")
 
         color_map = {
-            "INFO": "#4EC9B0",
-            "ERROR": "#F44747",
-            "WARN": "#DCDCAA",
-            "WARNING": "#DCDCAA",
-            "DEBUG": "#9CDCFE",
-            "CMD_IN": "#CE9178",   # 收到命令
-            "CMD_OUT": "#569CD6",  # 发出响应
-            "STATUS": "#DCA600",   # 状态上报
-            "SYSTEM": "#C586C0",   # 系统消息
+            "INFO": C["log_info"],
+            "ERROR": C["log_error"],
+            "WARN": C["log_warn"],
+            "WARNING": C["log_warn"],
+            "DEBUG": C["log_debug"],
+            "CMD_IN": C["log_cmd_in"],
+            "CMD_OUT": C["log_cmd_out"],
+            "STATUS": C["log_status"],
+            "SYSTEM": C["log_system"],
         }
         color = color_map.get(level.upper(), C["log_text"])
 
         formatted = (
-            f'<span style="color:#888888;">[{ts}]</span> '
+            f'<span style="color:{C["log_time"]};">[{ts}]</span> '
             f'<span style="color:{color}; font-weight:bold;">'
             f'[{level}]</span> '
             f'{message}'
@@ -686,7 +672,7 @@ class MqttPanel(QWidget):
                     border: 2px solid {C['border']};
                     border-radius: 4px;
                 }}
-                QPushButton:hover {{ background-color: #D32F2F; }}
+                QPushButton:hover {{ background-color: {C['danger']}; }}
             """)
         else:
             self.btn_toggle.setStyleSheet(f"""

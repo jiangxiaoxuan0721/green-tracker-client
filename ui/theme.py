@@ -130,3 +130,55 @@ QToolTip {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.borde
 
 def apply(app) -> None:
     app.setStyleSheet(qss())
+
+
+class LegacyPalette:
+    """给尚未逐项迁移的页面提供动态 token 映射。"""
+
+    def __getitem__(self, key: str) -> str:
+        t = tokens()
+        mapping = {
+            "bg": t.bg,
+            "card": t.card_bg,
+            "text": t.text,
+            "text_on_accent": t.text_on_accent,
+            "text_primary": t.text,
+            "text_secondary": t.text_muted,
+            "text_sub": t.text_muted,
+            "border": t.border,
+            "accent": t.accent,
+            "accent_hover": t.accent_hover,
+            "success": t.success,
+            "warning": t.warning,
+            "danger": t.danger,
+            "muted": t.border,
+            "surface_alt": t.surface_alt,
+            "hover_success": t.success,
+            "hover_danger": t.danger,
+            "warning_strong": t.warning,
+            "warning_hover": t.warning,
+            "log_bg": THEMES["dark"].nav_bg,
+            "log_text": THEMES["dark"].text,
+            "log_border": t.border,
+            "log_time": t.text_muted,
+            "log_info": "#4EC9B0",
+            "log_error": "#F44747",
+            "log_warn": "#DCDCAA",
+            "log_debug": "#9CDCFE",
+            "log_cmd_in": "#CE9178",
+            "log_cmd_out": "#569CD6",
+            "log_status": "#DCA600",
+            "log_system": "#C586C0",
+            "status_ok": "#c8e6c9",
+            "status_bad": "#ffcdd2",
+        }
+        return mapping[key]
+
+    def get(self, key: str, default=None):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+
+LEGACY_COLORS = LegacyPalette()
