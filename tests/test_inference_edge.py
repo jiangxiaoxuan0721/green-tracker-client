@@ -138,7 +138,7 @@ def platform(test_data, model_config, monkeypatch):
                 state.image_count += 1
                 self.send_data({"code": 200, "data": {"data_id": "raw-test-id"}})
             elif self.path == REPORT:
-                state.reports.append((dict(self.headers), json.loads(body)))
+                state.reports.append((self.headers, json.loads(body)))
                 if state.fail_report:
                     self.send_error(503)
                 else:
