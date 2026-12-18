@@ -22,20 +22,20 @@ COLORS = {
 
 
 class ScanDevicesThread(QThread):
-    """设备扫描线程"""
-    finished = pyqtSignal(list)
+    """设备扫描线程（失败时发 None，避免误清空设备列表）"""
+    finished = pyqtSignal(object)
     progress = pyqtSignal(str)
-    
+
     def __init__(self):
         super().__init__()
-    
+
     def run(self):
         try:
             self.progress.emit("正在扫描局域网执行单元...")
             devices = scan_devices()
             self.finished.emit(devices)
-        except Exception as e:
-            self.finished.emit([])
+        except Exception:
+            self.finished.emit(None)
 
 
 class DeviceAssignPage(QWidget):
@@ -228,8 +228,11 @@ class DeviceAssignPage(QWidget):
     
     def on_scan_finished(self, devices):
         """扫描完成"""
-        self.scanned_devices = devices
         self.btn_scan.setEnabled(True)
+        if devices is None:
+            return
+
+        self.scanned_devices = devices
 
         # 注册发现的设备
         for device in devices:
@@ -239,7 +242,12 @@ class DeviceAssignPage(QWidget):
                 mac=device.get("mac"),
                 hostname=device.get("hostname")
             )
-        
+
+        # 清理上次扫描残留、本次未发现且未分配的执行单元
+        self.device_manager.prune_discovered_devices(
+            [device["ip"] for device in devices]
+        )
+
         self.refresh_devices()
     
     def refresh_devices(self):

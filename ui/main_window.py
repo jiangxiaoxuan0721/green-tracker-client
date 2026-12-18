@@ -361,6 +361,7 @@ class MainWindow(QWidget):
                     mac=device.get("mac"),
                     hostname=device.get("hostname")
                 )
+            device_manager.prune_discovered_devices([d["ip"] for d in devices])
 
         thread = threading.Thread(target=scan, daemon=True)
         thread.start()

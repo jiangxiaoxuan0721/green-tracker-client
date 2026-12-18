@@ -205,6 +205,27 @@ class DeviceStateManager:
             self._save_data(data)
         return len(stale)
 
+    def prune_discovered_devices(self, found_ips) -> int:
+        """按本次扫描结果清理未分配的执行单元。
+
+        虚拟单元和已分配（含忙碌）设备保留，避免暂时离线导致任务丢失；
+        其余上一次扫描注册、这次未发现的物理设备直接移除。
+        """
+        found = set(found_ips)
+        data = dict(self._cache)
+        stale = [
+            ip for ip, dd in data["devices"].items()
+            if not dd.get("is_virtual", False)
+            and ip not in found
+            and not dd.get("assigned_session_id")
+            and dd.get("status") != DeviceStatus.BUSY
+        ]
+        for ip in stale:
+            del data["devices"][ip]
+        if stale:
+            self._save_data(data)
+        return len(stale)
+
     def mark_offline_devices(self, timeout_seconds: int = 90) -> int:
         data = dict(self._cache)
         cutoff = datetime.now().timestamp() - timeout_seconds

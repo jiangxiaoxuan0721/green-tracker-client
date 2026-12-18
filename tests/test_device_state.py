@@ -164,6 +164,29 @@ class TestHealthAndCleanup:
         # 虚拟设备不受影响
         assert mgr.get_device("virtual:1") is not None
 
+    def test_prune_discovered_devices_keeps_assigned_and_virtual(self, mgr):
+        mgr.register_device("10.0.0.1", "ESP32-CAM")
+        mgr.register_device("10.0.0.2", "Unknown Device")
+        mgr.register_device("10.0.0.3", "ESP32-CAM")
+        mgr.assign_device_to_session("10.0.0.3", "sess-1", "任务")
+        mgr.register_virtual_unit("virtual:1", "VirtualSensor")
+
+        removed = mgr.prune_discovered_devices({"10.0.0.1"})
+
+        assert removed == 1
+        assert mgr.get_device("10.0.0.1") is not None
+        assert mgr.get_device("10.0.0.2") is None
+        assert mgr.get_device("10.0.0.3") is not None
+        assert mgr.get_device("virtual:1") is not None
+
+    def test_prune_with_empty_scan_clears_unassigned(self, mgr):
+        mgr.register_device("10.0.0.1", "Unknown Device")
+        mgr.register_virtual_unit("virtual:1", "VirtualSensor")
+
+        assert mgr.prune_discovered_devices([]) == 1
+        assert mgr.get_device("10.0.0.1") is None
+        assert mgr.get_device("virtual:1") is not None
+
     def test_health_check_all_ignores_virtual(self, mgr):
         mgr.register_virtual_unit("virtual:1", "VirtualSensor")
         assert mgr.health_check_all() == {}
