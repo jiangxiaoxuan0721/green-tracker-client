@@ -5,6 +5,8 @@ import socket
 import threading
 import requests
 import concurrent.futures
+import ipaddress
+import re
 from typing import List, Dict, Callable, Optional
 import subprocess
 import platform
@@ -23,6 +25,60 @@ VERIFY_TIMEOUT = 0.5       # 端口复核超时（秒）— 比探测更长，�
 
 # 局域网探测必须绕过系统代理，否则请求被转发到代理服务器导致超时
 _NO_PROXY = {"http": None, "https": None}  # type: ignore
+
+# RFC 2544 基准测试网段常被代理/TUN 占用。这类虚拟网卡会对网段内任意
+# 地址回 ping 并接受 80/8080 连接，不能当作真实局域网来扫描。
+_PROXY_NETWORKS = tuple(ipaddress.ip_network(cidr) for cidr in (
+    "198.18.0.0/15",
+    "100.64.0.0/10",
+))
+
+
+def _is_usable_lan_ip(ip: str) -> bool:
+    """判断是不是可以作为局域网扫描起点的 IPv4 地址。"""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if addr.version != 4 or addr.is_loopback or addr.is_link_local:
+        return False
+    if not addr.is_private:
+        return False
+    return not any(addr in network for network in _PROXY_NETWORKS)
+
+
+def _interface_ips() -> List[str]:
+    """从活动网卡读取 IPv4，避开 UDP 默认出口落在虚拟网卡上的情况。"""
+    found: List[str] = []
+    try:
+        system = platform.system()
+        if system == "Windows":
+            result = subprocess.run(["ipconfig"], capture_output=True, text=True)
+            for line in result.stdout.splitlines():
+                if "IPv4" in line:
+                    found.extend(re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", line))
+        elif system == "Darwin":
+            result = subprocess.run(["ifconfig"], capture_output=True, text=True)
+            found.extend(re.findall(r"\binet\s+(\d+\.\d+\.\d+\.\d+)\b", result.stdout))
+        else:
+            result = subprocess.run(
+                ["ip", "-4", "-o", "addr", "show", "scope", "global", "up"],
+                capture_output=True, text=True,
+            )
+            for line in result.stdout.splitlines():
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                iface = parts[1]
+                if iface == "lo" or iface.startswith(("docker", "veth")):
+                    continue
+                match = re.search(r"\binet\s+(\d+\.\d+\.\d+\.\d+)/\d+", line)
+                if match:
+                    found.append(match.group(1))
+    except Exception:
+        pass
+    return [ip for ip in found if _is_usable_lan_ip(ip)]
+
 
 # 常用端口（按设备可能性排序），第一阶段只扫最关键的几个
 FAST_PORTS = [80, 8080]
@@ -78,25 +134,32 @@ DEVICE_PATTERNS = {
 
 
 def get_local_ip() -> str:
-    """获取本机 IP 地址"""
+    """获取本机 IP 地址；默认出口是虚拟网卡时改用活动网卡地址。"""
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
         local_ip = s.getsockname()[0]
         s.close()
-        return local_ip
     except Exception:
         return "127.0.0.1"
+
+    if _is_usable_lan_ip(local_ip):
+        return local_ip
+    for ip in _interface_ips():
+        return ip
+    return "127.0.0.1"
 
 
 def get_network_range() -> tuple:
     """获取本地网络的 IP 范围 (起始IP, 结束IP)"""
     local_ip = get_local_ip()
+    if not _is_usable_lan_ip(local_ip):
+        return "127.0.0.1", "127.0.0.1"
     parts = local_ip.split('.')
-    
+
     # 假设 /24 子网 (如 192.168.1.x)
     network_prefix = '.'.join(parts[:3])
-    
+
     return f"{network_prefix}.1", f"{network_prefix}.254"
 
 
@@ -388,13 +451,16 @@ class DeviceScanner:
         
         # 获取 IP 列表
         start_ip, end_ip = get_network_range()
+        local_ip = get_local_ip()
+        if start_ip == "127.0.0.1" and end_ip == "127.0.0.1":
+            print("[扫描器] 未找到可用的局域网地址，跳过扫描")
+            return self.found_devices
         start_num = int(start_ip.split('.')[-1])
         end_num = int(end_ip.split('.')[-1])
-        
-        network_prefix = '.'.join(get_local_ip().split('.')[:3])
+
+        network_prefix = '.'.join(local_ip.split('.')[:3])
         all_ips = [f"{network_prefix}.{i}" for i in range(start_num, end_num + 1)]
-        
-        local_ip = get_local_ip()
+
         gateway_ip = get_gateway_ip()
         exclude_ips = [local_ip, gateway_ip, ""]
         all_ips = [ip for ip in all_ips if ip not in exclude_ips]

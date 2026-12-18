@@ -54,6 +54,25 @@ class TestNetworkHelpers:
         _patch_socket(monkeypatch, raise_exc=OSError("no network"))
         assert scanner.get_local_ip() == "127.0.0.1"
 
+    def test_local_ip_skips_proxy_tun_network(self, monkeypatch):
+        sock = SimpleNamespace(
+            connect=lambda *_args: None,
+            getsockname=lambda: ("198.18.0.1", 0),
+            close=lambda: None,
+        )
+        _patch_socket(monkeypatch, sock=sock)
+        monkeypatch.setattr(scanner, "platform", SimpleNamespace(system=lambda: "Linux"))
+        monkeypatch.setattr(scanner, "subprocess", SimpleNamespace(
+            run=lambda *_args, **_kwargs: SimpleNamespace(stdout=(
+                "1: lo      inet 10.255.255.254/32 brd 10.255.255.254 scope global lo\n"
+                "2: eth0    inet 172.22.163.146/16 brd 172.22.255.255 scope global eth0\n"
+                "5: eth2    inet 198.18.0.1/30 brd 198.18.0.3 scope global eth2\n"
+            ))
+        ))
+
+        assert scanner.get_local_ip() == "172.22.163.146"
+        assert scanner.get_network_range() == ("172.22.163.1", "172.22.163.254")
+
 
 class TestGatewayIp:
     def test_linux_route_parsing(self, monkeypatch):
