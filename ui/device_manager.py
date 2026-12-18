@@ -340,6 +340,41 @@ class DeviceManagerPage(QWidget):
         # 扫描完成后自动刷新状态
         self.refresh_devices()
         
+    def build_unit_cards(self):
+        """按统一卡片样式重绘执行单元列表。"""
+        from ui.theme import tokens
+        t = tokens()
+        try:
+            grid = self.cards_grid
+        except Exception:
+            holder = QWidget()
+            grid = QGridLayout(holder)
+            self.cards_grid = grid
+
+        while self.cards_grid.count():
+            item = self.cards_grid.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+        try:
+            manager = self.device_manager
+        except Exception:
+            manager = get_device_state_manager()
+        devices = manager.get_all_devices()
+        for index, device in enumerate(devices):
+            status = getattr(device.status, "value", device.status)
+            card = QFrame()
+            card.setStyleSheet(
+                f"QFrame {{ background: {t.card_bg}; border: 2px solid {t.card_border}; "
+                f"border-radius: 8px; }}"
+            )
+            layout = QVBoxLayout(card)
+            layout.addWidget(QLabel(device.ip))
+            layout.addWidget(QLabel(device.device_type or "Unknown Device"))
+            layout.addWidget(QLabel(str(status)))
+            self.cards_grid.addWidget(card, index // 2, index % 2)
+
     def _refresh_devices_immediate(self):
         """立即刷新执行单元列表（读内存缓存，无磁盘 I/O）"""
         devices = self.device_manager.get_all_devices()
