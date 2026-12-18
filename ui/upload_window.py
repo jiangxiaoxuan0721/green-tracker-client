@@ -94,24 +94,6 @@ class UploadPage(QWidget):
 
         title_layout.addStretch()
 
-        # 返回按钮
-        btn_back = QPushButton("← 返回")
-        btn_back.setFixedHeight(40)
-        btn_back.setMinimumWidth(90)
-        btn_back.setStyleSheet("""
-            QPushButton {
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: #757575;
-                color: white;
-                border: 2px solid #BDBDBD;
-                border-radius: 4px;
-            }
-            QPushButton:hover { background-color: #616161; }
-        """)
-        btn_back.clicked.connect(self.go_back)
-        title_layout.addWidget(btn_back)
-
         layout.addLayout(title_layout)
 
         # 主体部分
@@ -308,6 +290,3 @@ class UploadPage(QWidget):
         self.btn_upload.setEnabled(True)
         self.log_text.append(f"上传失败: {error_msg}")
         QMessageBox.critical(self, "错误", f"上传失败: {error_msg}")
-
-    def go_back(self):
-        self.main_window.show_home_page()

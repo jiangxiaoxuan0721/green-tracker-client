@@ -79,23 +79,6 @@ class DeviceAssignPage(QWidget):
 
         title_layout.addStretch()
 
-        btn_back = QPushButton("← 返回")
-        btn_back.setFixedHeight(40)
-        btn_back.setMinimumWidth(90)
-        btn_back.setStyleSheet("""
-            QPushButton {
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: #757575;
-                color: white;
-                border: 2px solid #BDBDBD;
-                border-radius: 4px;
-            }
-            QPushButton:hover { background-color: #616161; }
-        """)
-        btn_back.clicked.connect(self.go_back)
-        title_layout.addWidget(btn_back)
-
         layout.addLayout(title_layout)
 
         # 操作按钮栏
@@ -385,9 +368,3 @@ class DeviceAssignPage(QWidget):
         """安全的延迟刷新回调，防止页面销毁后访问已释放的 C++ 对象"""
         if not self._is_destroyed:
             self.refresh_devices()
-
-    def go_back(self):
-        if self.return_to == "home":
-            self.main_window.show_home_page()
-        else:
-            self.main_window.show_monitor_page()

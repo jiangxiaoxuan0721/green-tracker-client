@@ -331,23 +331,6 @@ class CollectionMonitorPage(QWidget):
 
         title_layout.addStretch()
 
-        btn_back = QPushButton("← 返回")
-        btn_back.setFixedHeight(40)
-        btn_back.setMinimumWidth(90)
-        btn_back.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: #757575;
-                color: white;
-                border: 2px solid #BDBDBD;
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: #616161; }}
-        """)
-        btn_back.clicked.connect(self.go_back)
-        title_layout.addWidget(btn_back)
-
         layout.addLayout(title_layout)
 
         # 说明
@@ -399,6 +382,18 @@ class CollectionMonitorPage(QWidget):
 
         self.setLayout(layout)
 
+    def on_enter(self):
+        self.refresh_tasks()
+
+    def refresh_tasks(self):
+        from device import get_task_manager
+
+        tasks = get_task_manager().get_all_tasks()
+        base_dir = os.path.expanduser("~/green_tracker_data")
+        for session_id, task in tasks.items():
+            if session_id not in self.task_cards:
+                self.add_task(session_id, task.session_name, base_dir)
+
     def add_task(self, session_id: str, session_name: str, base_dir: str):
         """添加任务卡片"""
         if session_id in self.task_cards:
@@ -440,9 +435,6 @@ class CollectionMonitorPage(QWidget):
         device_manager = get_device_state_manager()
         status = "running" if is_running else "stopped"
         device_manager.set_session_status(session_id, status)
-
-    def go_back(self):
-        self.main_window.show_home_page()
 
 
 class CollectionMonitorThread(QThread):

@@ -308,23 +308,6 @@ class BatchUploadPage(QWidget):
 
         title_layout.addStretch()
 
-        btn_back = QPushButton("← 返回")
-        btn_back.setFixedHeight(40)
-        btn_back.setMinimumWidth(90)
-        btn_back.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: #757575;
-                color: white;
-                border: 2px solid #BDBDBD;
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: #616161; }}
-        """)
-        btn_back.clicked.connect(self.go_back)
-        title_layout.addWidget(btn_back)
-
         layout.addLayout(title_layout)
 
         # 扫描结果
@@ -631,8 +614,3 @@ class BatchUploadPage(QWidget):
             self.detail_table.setItem(row, 4, QTableWidgetItem(error))
 
 
-
-    def go_back(self):
-        if self.worker and self.worker.is_alive():
-            self.worker.stop()
-        self.main_window.show_home_page()

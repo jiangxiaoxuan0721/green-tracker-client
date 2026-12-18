@@ -123,23 +123,6 @@ class DeviceManagerPage(QWidget):
 
         title_layout.addStretch()
 
-        btn_back = QPushButton("← 返回")
-        btn_back.setFixedHeight(40)
-        btn_back.setMinimumWidth(90)
-        btn_back.setStyleSheet("""
-            QPushButton {
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: #757575;
-                color: white;
-                border: 2px solid #BDBDBD;
-                border-radius: 4px;
-            }
-            QPushButton:hover { background-color: #616161; }
-        """)
-        btn_back.clicked.connect(self.go_back)
-        title_layout.addWidget(btn_back)
-
         layout.addLayout(title_layout)
 
         # 操作按钮栏
@@ -239,9 +222,6 @@ class DeviceManagerPage(QWidget):
         layout.addWidget(self.scroll_area)
         self.setLayout(layout)
     
-    def go_back(self):
-        self.main_window.show_home_page()
-
     def _on_peer_heartbeat(self, device_id: str, status_dict: dict):
         """MQTT 信号：其他设备上线心跳 → 立即注册/更新 + 刷新 UI"""
         ip = status_dict.get("ip", device_id)
@@ -305,6 +285,9 @@ class DeviceManagerPage(QWidget):
         # 仅在有变化时刷新 UI（避免不必要的重绘）
         if changed:
             self.refresh_devices()
+
+    def on_enter(self):
+        self.on_page_show()
 
     def on_page_show(self):
         """页面显示时刷新执行单元状态"""

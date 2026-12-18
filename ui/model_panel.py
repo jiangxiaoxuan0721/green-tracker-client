@@ -133,9 +133,6 @@ class ModelPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
         toolbar = QHBoxLayout()
-        back = QPushButton("返回主页")
-        back.clicked.connect(main_window.show_home_page)
-        toolbar.addWidget(back)
         toolbar.addWidget(QLabel("算法 ID"))
         self.algorithm_id = QLineEdit(self.manifest.get("algorithm_id", ""))
         toolbar.addWidget(self.algorithm_id, 1)
@@ -238,6 +235,11 @@ class ModelPanel(QWidget):
     @property
     def busy(self):
         return self.worker is not None
+
+    def on_enter(self):
+        self.refresh_cloud_algorithms()
+        self.refresh_manifest()
+        self._populate()
 
     def showEvent(self, event):
         super().showEvent(event)

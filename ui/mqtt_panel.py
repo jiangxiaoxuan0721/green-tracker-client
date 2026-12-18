@@ -389,24 +389,6 @@ class MqttPanel(QWidget):
         self.btn_toggle.clicked.connect(self._on_toggle_clicked)
         toolbar.addWidget(self.btn_toggle)
 
-        # 返回按钮（最右侧，与其他页面位置统一）
-        btn_back = QPushButton("← 返回")
-        btn_back.setFixedHeight(36)
-        btn_back.setMinimumWidth(90)
-        btn_back.setStyleSheet("""
-            QPushButton {
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: #757575;
-                color: white;
-                border: 2px solid #BDBDBD;
-                border-radius: 4px;
-            }
-            QPushButton:hover { background-color: #616161; }
-        """)
-        btn_back.clicked.connect(self._go_back)
-        toolbar.addWidget(btn_back)
-
         main_layout.addLayout(toolbar)
 
         # ===== 分割布局：左（信息 / 命令 / 日志）| 右（命令调试）=====
@@ -677,12 +659,6 @@ class MqttPanel(QWidget):
     # -----------------------------------------------------------------
     # 用户操作
     # -----------------------------------------------------------------
-
-    def _go_back(self):
-        """返回主页。"""
-        main_window = self.window()
-        if hasattr(main_window, 'show_home_page'):
-            main_window.show_home_page()
 
     def _on_toggle_clicked(self):
         """启动/停止按钮点击。"""
