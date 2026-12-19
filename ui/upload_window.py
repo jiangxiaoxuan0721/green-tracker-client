@@ -1,8 +1,13 @@
+import os
+
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
-                             QComboBox, QLineEdit, QFileDialog, QTextEdit, QMessageBox, QFrame)
+                             QComboBox, QLineEdit, QFileDialog, QTextEdit, QMessageBox,
+                             QFrame, QInputDialog)
 from PyQt6.QtCore import QThread, pyqtSignal
 from api import upload_numeric_data, upload_file_data
 from api.cloud_state import get_cloud_state
+from inference.pipeline import annotation_state, report_image, save_algorithm_annotation, save_manual_annotation
+from ui.annotation_dialog import _STATE_TEXT
 from ui.theme import (
     CARD_PADDING,
     FORM_CARD_MAX_WIDTH,
@@ -32,7 +37,15 @@ class UploadDataThread(QThread):
             if self.data_type == "numeric":
                 result = upload_numeric_data(**self.kwargs)
             else:
+                session_id = self.kwargs["session_id"]
+                file_path = self.kwargs["file_path"]
+                image = os.path.basename(file_path)
+                if annotation_state(session_id, image) == "missing":
+                    save_algorithm_annotation(session_id, file_path)
                 result = upload_file_data(**self.kwargs)
+                data = result.get("data", result) if isinstance(result, dict) else {}
+                raw_data_id = data.get("data_id") if isinstance(data, dict) else None
+                report_image(session_id, image, raw_data_id)
             self.finished.emit(result)
         except Exception as e:
             self.error.emit(str(e))
@@ -218,6 +231,22 @@ class UploadPage(QWidget):
         subtype_file_layout.addWidget(self.combo_subtype_file, 1)
         file_layout.addLayout(subtype_file_layout)
 
+        annotate_layout = QHBoxLayout()
+        annotate_label = QLabel("标注状态:")
+        annotate_label.setObjectName("cardMeta")
+        annotate_label.setStyleSheet(card_meta_style())
+        annotate_layout.addWidget(annotate_label)
+        self.label_annotation = QLabel("未选择文件")
+        self.label_annotation.setObjectName("cardMeta")
+        self.label_annotation.setStyleSheet(card_meta_style())
+        annotate_layout.addWidget(self.label_annotation, 1)
+        self.btn_annotate = QPushButton("补标")
+        self.btn_annotate.setFixedHeight(30)
+        self.btn_annotate.setStyleSheet(card_button_style("secondary"))
+        self.btn_annotate.clicked.connect(self.annotate_selected)
+        annotate_layout.addWidget(self.btn_annotate)
+        file_layout.addLayout(annotate_layout)
+
         self.file_widget.setLayout(file_layout)
         self.file_widget.hide()
         form_layout.addWidget(self.file_widget)
@@ -291,6 +320,34 @@ class UploadPage(QWidget):
         if file_path:
             self.selected_file = file_path
             self.label_file_path.setText(file_path.split("/")[-1]) # type: ignore
+            self.refresh_annotation()
+
+    def _session_id(self) -> str:
+        return self.task.get("id", "")
+
+    def refresh_annotation(self):
+        session = self._session_id()
+        if not self.selected_file or not session:
+            self.label_annotation.setText("未选择文件")
+            return
+        state = annotation_state(session, os.path.basename(self.selected_file))
+        self.label_annotation.setText(_STATE_TEXT[state])
+
+    def annotate_selected(self):
+        session = self._session_id()
+        if not self.selected_file or not session:
+            QMessageBox.warning(self, "提示", "请先选择文件")
+            return
+        label, ok = QInputDialog.getText(
+            self, "手动标注", f"输入 {os.path.basename(self.selected_file)} 的标签：")
+        if not ok:
+            return
+        try:
+            save_manual_annotation(session, self.selected_file, label)
+        except ValueError as exc:
+            QMessageBox.warning(self, "无法标注", str(exc))
+            return
+        self.refresh_annotation()
 
     def upload_data(self):
         # 权限由云端开关：未开放数据上传（或控制已被撤销）时静默降级
@@ -330,6 +387,7 @@ class UploadPage(QWidget):
             data_subtype = self.combo_subtype_file.currentText()
 
             self.btn_upload.setEnabled(False)
+            self.refresh_annotation()
             self.log_text.append(f"正在上传文件数据 ({data_subtype})...")
 
             self.thread = UploadDataThread(
