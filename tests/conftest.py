@@ -82,3 +82,18 @@ def qapp():
 
     app = QApplication.instance() or QApplication([])
     yield app
+
+
+@pytest.fixture
+def test_data(tmp_path, monkeypatch):
+    """重定向数据根目录并替换推理引擎单例。"""
+    from inference.engine import InferenceEngine
+    import inference.engine as engine_module
+
+    monkeypatch.setenv("GREEN_TRACKER_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("GT_EDGE_ALGORITHM_ID", raising=False)
+    engine = InferenceEngine()
+    monkeypatch.setattr(engine_module, "_engine", engine)
+    yield tmp_path
+    engine.unload()
+    engine.stats(reset=True)

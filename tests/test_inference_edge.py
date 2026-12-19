@@ -58,17 +58,6 @@ def model_config():
 
 
 @pytest.fixture
-def test_data(tmp_path, monkeypatch):
-    monkeypatch.setenv("GREEN_TRACKER_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.delenv("GT_EDGE_ALGORITHM_ID", raising=False)
-    engine = InferenceEngine()
-    monkeypatch.setattr("inference.engine._engine", engine)
-    yield tmp_path
-    engine.unload()
-    engine.stats(reset=True)
-
-
-@pytest.fixture
 def platform(test_data, model_config, monkeypatch):
     updated = "2026-12-06T01:00:00Z"
     manifest = {"schema_version": "1.0", "algorithm_id": ALGORITHM, "models": [],

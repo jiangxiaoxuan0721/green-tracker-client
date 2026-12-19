@@ -134,6 +134,7 @@ class ModelPanel(QWidget):
     def __init__(self, main_window):
         super().__init__()
         self.engine = get_engine()
+        self.main_window = main_window
         self.manifest = load_cached_manifest()
         self.worker = None
         self.rows = []
@@ -185,6 +186,11 @@ class ModelPanel(QWidget):
         self.cloud_button.setStyleSheet(card_button_style("primary"))
         self.cloud_button.clicked.connect(self._open_cloud_dialog)
         toolbar.addWidget(self.cloud_button)
+        self.annotate_button = QPushButton("批量标注")
+        self.annotate_button.setFixedHeight(32)
+        self.annotate_button.setStyleSheet(card_button_style("secondary"))
+        self.annotate_button.clicked.connect(self._open_annotation_dialog)
+        toolbar.addWidget(self.annotate_button)
         layout.addLayout(toolbar)
 
         # 隐藏表格仅保留给旧测试/旧调用读取，界面不再展示列表形式。
@@ -897,3 +903,11 @@ class ModelPanel(QWidget):
             f"告警：{stats['alert_count']} 次\n最近结果：{last_result}"
         )
         self._update_controls()
+
+    def _open_annotation_dialog(self):
+        from ui.annotation_dialog import AnnotationDialog
+
+        dialog = AnnotationDialog(self.main_window, parent=self)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
