@@ -575,6 +575,7 @@ class ModelPanel(QWidget):
             self.table.selectRow(index)
         else:
             self.table.clearSelection()
+        self._update_variant_label()
 
     def _sync_precision_to_table(self):
         index = self.table.currentRow() if self._selected() else -1

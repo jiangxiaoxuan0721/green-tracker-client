@@ -682,6 +682,23 @@ def test_cloud_discovery_downloads_only_selected_pytorch_archive(platform, qt_wi
     assert panel.cloud_stack.currentIndex() == 0
 
 
+def test_variant_label_updates_when_precision_changes(platform, qt_window):
+    platform.add_variant("int8", files={"model.onnx": b"int8-weights" * 64, "config.json": "{}"})
+    window, finish = qt_window
+    window.show_model_panel_page()
+    panel = window.model_panel_page
+    panel.algorithm_id.setText(ALGORITHM)
+    panel.refresh_button.click()
+    finish()
+    panel.cloud_button.click()
+    panel.cloud_algorithms.activated.emit(0)
+    finish()
+    first = panel.variant_label.text()
+    assert first != "—"
+    panel.precision_selector.setCurrentIndex(1)
+    assert panel.variant_label.text() != first or panel.precision_selector.count() == 1
+
+
 @pytest.mark.parametrize("truncate", [False, True], ids=["success", "interrupted"])
 def test_model_download_shows_live_progress_and_diagnostics(platform, qt_window, truncate):
     from PyQt6.QtWidgets import QApplication
