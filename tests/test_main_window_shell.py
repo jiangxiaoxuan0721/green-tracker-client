@@ -25,14 +25,14 @@ def _disable_background_services(monkeypatch):
     monkeypatch.setattr(CollectionMonitorPage, "AUTO_FETCH_CLOUD", False)
 
 
-def test_shell_has_six_navigation_buttons(qapp):
+def test_shell_has_seven_navigation_buttons(qapp):
     window = MainWindow()
     assert window.nav_buttons.keys() == {
-        "tasks", "units", "algorithms", "upload", "mqtt", "config"
+        "tasks", "units", "algorithms", "upload", "batch_upload", "mqtt", "config"
     }
     assert "home" not in window.nav_buttons
     assert [key for key, _label in NAV_ITEMS] == [
-        "tasks", "units", "algorithms", "upload", "mqtt", "config"
+        "tasks", "units", "algorithms", "upload", "batch_upload", "mqtt", "config"
     ]
     window.close()
 

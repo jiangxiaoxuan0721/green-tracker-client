@@ -22,6 +22,7 @@ NAV_ITEMS = [
     ("units", "执行单元"),
     ("algorithms", "算法"),
     ("upload", "上传"),
+    ("batch_upload", "批量上传"),
     ("mqtt", "MQTT"),
     ("config", "配置"),
 ]
@@ -31,6 +32,7 @@ _NAV_ICONS = {
     "units": "◈",
     "algorithms": "◎",
     "upload": "⇡",
+    "batch_upload": "⇉",
     "mqtt": "⇄",
     "config": "⚙",
 }
@@ -425,6 +427,10 @@ class MainWindow(QWidget):
         if name == "upload":
             from ui.upload_window import UploadPage
             return UploadPage({}, self)
+        if name == "batch_upload":
+            from ui.batch_upload import BatchUploadEntryPage
+            self.batch_upload_entry_page = BatchUploadEntryPage(self)
+            return self.batch_upload_entry_page
         if name == "config":
             from ui.env_panel import EnvironmentPanel
             self.env_panel = EnvironmentPanel(self)

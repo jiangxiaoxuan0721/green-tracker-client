@@ -6,6 +6,7 @@ import csv
 import json
 import threading
 from datetime import datetime
+from pathlib import Path
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QLabel, QTextEdit, QProgressBar, QTableWidget,
                              QTableWidgetItem, QHeaderView, QMessageBox, QFrame)
@@ -598,5 +599,113 @@ class BatchUploadPage(QWidget):
 
             error = detail.get("error", "")
             self.detail_table.setItem(row, 4, QTableWidgetItem(error))
+
+
+class BatchUploadEntryPage(QWidget):
+    """批量上传入口：列出本地会话与待上传数量，选择后进入批量上传页。"""
+
+    def __init__(self, main_window):
+        super().__init__()
+        self.main_window = main_window
+        self.setObjectName("batchUploadEntryPage")
+        self.setStyleSheet("QWidget#batchUploadEntryPage { background: transparent; }")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(*PAGE_MARGINS)
+        layout.setSpacing(PAGE_SPACING)
+
+        title = QLabel("批量上传")
+        title.setObjectName("pageTitle")
+        title.setStyleSheet(page_title_style())
+        layout.addWidget(title)
+
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["会话", "任务名", "待上传", "操作"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)  # type: ignore
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.doubleClicked.connect(lambda _index: self.open_selected())
+        layout.addWidget(self.table, 1)
+
+        actions = QHBoxLayout()
+        self.btn_refresh = QPushButton("刷新")
+        self.btn_refresh.setFixedHeight(32)
+        self.btn_refresh.setStyleSheet(card_button_style("secondary"))
+        self.btn_refresh.clicked.connect(self.refresh_sessions)
+        actions.addWidget(self.btn_refresh)
+        self.btn_open = QPushButton("进入批量上传")
+        self.btn_open.setFixedHeight(32)
+        self.btn_open.setStyleSheet(card_button_style("primary"))
+        self.btn_open.clicked.connect(self.open_selected)
+        actions.addWidget(self.btn_open)
+        actions.addStretch()
+        layout.addLayout(actions)
+
+        self.refresh_sessions()
+
+    def _session_rows(self) -> list[dict]:
+        root = paths.data_root()
+        if not os.path.isdir(root):
+            return []
+        rows = []
+        for name in sorted(os.listdir(root)):
+            directory = os.path.join(root, name)
+            if not os.path.isdir(directory):
+                continue
+            has_images = os.path.isdir(paths.images_dir(name))
+            has_csv = os.path.isfile(paths.data_csv(name))
+            if not (has_images or has_csv):
+                continue
+            pending = self._pending_count(name)
+            mission_name = name
+            try:
+                meta = json.loads(Path(paths.meta_json(name)).read_text(encoding="utf-8"))
+                mission_name = meta.get("mission_name") or name
+            except (OSError, ValueError):
+                pass
+            rows.append({"id": name, "name": mission_name, "pending": pending})
+        return rows
+
+    @staticmethod
+    def _pending_count(session_id: str) -> int:
+        pending = len(pending_reports(session_id))
+        csv_file = paths.data_csv(session_id)
+        if os.path.isfile(csv_file):
+            try:
+                with open(csv_file, "r", encoding="utf-8") as stream:
+                    for row in csv.DictReader(stream):
+                        if row.get("is_uploaded", "False").strip().lower() != "true":
+                            pending += 1
+            except OSError:
+                pass
+        images_dir = paths.images_dir(session_id)
+        status_file = paths.images_status_json(session_id)
+        status = {}
+        try:
+            status = json.loads(Path(status_file).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        if os.path.isdir(images_dir):
+            for name in os.listdir(images_dir):
+                if name.lower().endswith((".jpg", ".png", ".jpeg")) \
+                        and not status.get(name, {}).get("uploaded", False):
+                    pending += 1
+        return pending
+
+    def refresh_sessions(self):
+        rows = self._session_rows()
+        self.table.setRowCount(len(rows))
+        for row_index, row in enumerate(rows):
+            self.table.setItem(row_index, 0, QTableWidgetItem(row["id"]))
+            self.table.setItem(row_index, 1, QTableWidgetItem(row["name"]))
+            self.table.setItem(row_index, 2, QTableWidgetItem(str(row["pending"])))
+            self.table.setItem(row_index, 3, QTableWidgetItem("双击或点「进入批量上传」"))
+
+    def open_selected(self):
+        row = self.table.currentRow()
+        if row < 0 or self.main_window is None:
+            return
+        task = {"id": self.table.item(row, 0).text(),
+                "mission_name": self.table.item(row, 1).text()}
+        self.main_window.show_batch_upload_page(task)
 
 
