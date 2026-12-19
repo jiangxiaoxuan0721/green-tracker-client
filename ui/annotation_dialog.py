@@ -220,3 +220,9 @@ class AnnotationDialog(QDialog):
             QMessageBox.warning(self, "无法标注", str(exc))
             return
         self.refresh_table()
+
+    def closeEvent(self, event):
+        if self.worker is not None and self.worker.isRunning():
+            self.worker.running = False
+            self.worker.wait(5000)
+        super().closeEvent(event)

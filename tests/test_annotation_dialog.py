@@ -84,3 +84,35 @@ def test_batch_annotate_requires_loaded_model(env):
     assert annotation_state(SESSION, "img0.png") == "missing"
     assert "未加载" in dialog.message.text()
     dialog.close()
+
+
+def test_close_cancels_running_batch_worker(env, monkeypatch):
+    import threading
+    from ui.annotation_dialog import AnnotationDialog
+
+    class FakeEngine:
+        active = {"arch": "resnet50", "precision": "fp32"}
+
+        def loaded_models(self):
+            return []
+
+    import inference.engine as engine_module
+    monkeypatch.setattr(engine_module, "_engine", FakeEngine())
+    release = threading.Event()
+    calls = []
+
+    def slow_annotation(session_id, image_path, model_key=None):
+        calls.append(image_path)
+        release.wait(3)
+        return None
+
+    monkeypatch.setattr("ui.annotation_dialog.save_algorithm_annotation", slow_annotation)
+    _make_session_images(2)
+    dialog = AnnotationDialog(None)
+    dialog.session_selector.setCurrentIndex(0)
+    dialog.refresh_table()
+    dialog.batch_annotate()
+    assert dialog.worker is not None and dialog.worker.isRunning()
+    release.set()
+    dialog.close()
+    assert not dialog.worker.isRunning()
