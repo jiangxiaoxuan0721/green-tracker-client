@@ -649,6 +649,7 @@ def test_cloud_discovery_downloads_only_selected_pytorch_archive(platform, qt_wi
     assert "水稻识别" in panel.cloud_algorithms.itemText(0)
     panel.cloud_algorithms.activated.emit(0)
     finish()
+    assert panel.cloud_stack.currentIndex() == 1
     assert panel.algorithm_id.text() == ALGORITHM
     assert panel.table.rowCount() == 2
     assert [panel.precision_selector.itemData(i) for i in range(panel.precision_selector.count())] == [
@@ -677,6 +678,8 @@ def test_cloud_discovery_downloads_only_selected_pytorch_archive(platform, qt_wi
     finish()
     assert panel.precision_selector.count() == 0
     assert not panel.precision_selector.isEnabled()
+    panel.back_button.click()
+    assert panel.cloud_stack.currentIndex() == 0
 
 
 @pytest.mark.parametrize("truncate", [False, True], ids=["success", "interrupted"])

@@ -10,8 +10,8 @@ from PyQt6.QtCore import QSignalBlocker, QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QFrame, QGridLayout, QHeaderView, QHBoxLayout,
     QLabel, QLineEdit, QListView, QMessageBox, QPlainTextEdit, QProgressBar,
-    QPushButton, QScrollArea, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
-    QToolButton, QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QStackedWidget, QStyledItemDelegate, QTableWidget,
+    QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 import config
@@ -317,7 +317,7 @@ class ModelPanel(QWidget):
         self.empty_state.hide()
 
     def _build_cloud_dialog(self):
-        """云端下载对话框：非模态，承载云端清单选择与下载操作。"""
+        """云端下载对话框：非模态、引导式两步（选算法 → 选精度并下载）。"""
         t = tokens()
         dialog = QDialog(self)
         dialog.setWindowTitle("云端下载")
@@ -326,48 +326,73 @@ class ModelPanel(QWidget):
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(16)
 
-        heading = QLabel("从云端下载算法模型")
-        heading.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {t.text};")
-        layout.addWidget(heading)
+        self.cloud_stack = QStackedWidget()
 
+        # 第一步：选择云端算法
+        step1 = QWidget()
+        step1_layout = QVBoxLayout(step1)
+        step1_layout.setSpacing(12)
+        heading1 = QLabel("第一步：从云端选择算法")
+        heading1.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {t.text};")
+        step1_layout.addWidget(heading1)
         catalog_label = QLabel("云端算法")
         catalog_label.setStyleSheet(f"color: {t.text_muted};")
-        layout.addWidget(catalog_label)
+        step1_layout.addWidget(catalog_label)
         self.cloud_algorithms = _model_selector("云端算法")
         self.cloud_algorithms.setPlaceholderText("选择云端算法")
         self.cloud_algorithms.activated.connect(self._select_cloud_algorithm)
-        layout.addWidget(self.cloud_algorithms)
+        step1_layout.addWidget(self.cloud_algorithms)
+        note1 = QLabel("选中算法后会自动列出可下载的精度版本。")
+        note1.setWordWrap(True)
+        note1.setStyleSheet(f"color: {t.text_muted}; font-size: 12px;")
+        step1_layout.addWidget(note1)
+        step1_layout.addStretch()
+        self.cloud_stack.addWidget(step1)
 
+        # 第二步：选择精度并下载
+        step2 = QWidget()
+        step2_layout = QVBoxLayout(step2)
+        step2_layout.setSpacing(12)
+        heading2 = QLabel("第二步：选择精度并下载")
+        heading2.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {t.text};")
+        step2_layout.addWidget(heading2)
         precision_label = QLabel("模型精度")
         precision_label.setStyleSheet(f"color: {t.text_muted};")
         self.precision_selector = _model_selector(precision_label.text())
         self.precision_selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.precision_selector.currentIndexChanged.connect(self._select_precision)
         precision_label.setBuddy(self.precision_selector)
-        layout.addWidget(precision_label)
-        layout.addWidget(self.precision_selector)
-
+        step2_layout.addWidget(precision_label)
+        step2_layout.addWidget(self.precision_selector)
+        self.variant_label = QLabel("—")
+        self.variant_label.setWordWrap(True)
+        self.variant_label.setStyleSheet(f"color: {t.text_muted}; font-size: 12px;")
+        step2_layout.addWidget(self.variant_label)
         self.download_button = QPushButton("下载选中项")
         self.download_button.clicked.connect(self.download_selected)
         self.cancel_button = QPushButton("取消下载")
         self.cancel_button.setEnabled(False)
         self.cancel_button.clicked.connect(self.cancel_download)
+        self.back_button = QPushButton("返回")
+        self.back_button.clicked.connect(lambda: self.cloud_stack.setCurrentIndex(0))
         close_button = QPushButton("关闭")
         close_button.clicked.connect(dialog.close)
         buttons = QHBoxLayout()
         buttons.setSpacing(12)
         buttons.addWidget(self.download_button)
         buttons.addWidget(self.cancel_button)
+        buttons.addWidget(self.back_button)
         buttons.addStretch()
         buttons.addWidget(close_button)
-        layout.addLayout(buttons)
+        step2_layout.addLayout(buttons)
+        note2 = QLabel("一次只下载一个模型；下载进度与详情显示在主页面底部状态条。")
+        note2.setWordWrap(True)
+        note2.setStyleSheet(f"color: {t.text_muted}; font-size: 12px;")
+        step2_layout.addWidget(note2)
+        step2_layout.addStretch()
+        self.cloud_stack.addWidget(step2)
 
-        note = QLabel("一次只下载一个模型；下载进度与详情显示在主页面底部状态条。")
-        note.setWordWrap(True)
-        note.setStyleSheet(f"color: {t.text_muted}; font-size: 12px;")
-        layout.addWidget(note)
-        layout.addStretch()
-
+        layout.addWidget(self.cloud_stack)
         self.cloud_dialog = dialog
 
     def _open_cloud_dialog(self):
@@ -599,8 +624,26 @@ class ModelPanel(QWidget):
             if selected_index >= 0:
                 self.table.selectRow(selected_index)
             self.precision_selector.setCurrentIndex(selected_index)
+        self._update_variant_label()
         self._refresh_cards()
         self.refresh_status()
+
+    def _update_variant_label(self):
+        if not hasattr(self, "variant_label"):
+            return
+        entry = self._selected() if self._matches_algorithm() else None
+        if not entry:
+            self.variant_label.setText("—")
+            return
+        parts = []
+        if entry.get("file_size"):
+            parts.append(f"大小 {_format_bytes(entry['file_size'])}")
+        if entry.get("top1") is not None:
+            parts.append(f"Top-1 {entry['top1']:.1%}")
+        if entry.get("latency_ms_ref") is not None:
+            parts.append(f"参考延迟 {entry['latency_ms_ref']:.0f} ms")
+        parts.append(f"{entry.get('format') or '未知格式'} / {entry.get('backend') or '未知后端'}")
+        self.variant_label.setText(" · ".join(parts))
 
     def _populate_variant_row(self, index, entry, deployed):
         local = self.local.get(self._key(entry))
@@ -827,6 +870,7 @@ class ModelPanel(QWidget):
         algorithm_id = self.cloud_algorithms.itemData(index)
         if algorithm_id:
             self.algorithm_id.setText(algorithm_id)
+            self.cloud_stack.setCurrentIndex(1)
             self.refresh_manifest()
 
     def refresh_manifest(self):
