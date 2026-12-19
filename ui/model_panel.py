@@ -8,7 +8,7 @@ from time import monotonic
 import requests
 from PyQt6.QtCore import QSignalBlocker, QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QComboBox, QFrame, QGridLayout, QHeaderView, QHBoxLayout,
+    QAbstractItemView, QComboBox, QDialog, QFrame, QGridLayout, QHeaderView, QHBoxLayout,
     QLabel, QLineEdit, QListView, QMessageBox, QPlainTextEdit, QProgressBar,
     QPushButton, QScrollArea, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
     QToolButton, QVBoxLayout, QWidget,
@@ -131,33 +131,31 @@ class ModelPanel(QWidget):
         self.setStyleSheet(_model_selector_style())
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(16)
+
+        # 顶部工具条：标题 + 算法 ID + 刷新清单 + 云端下载
+        t = tokens()
         toolbar = QHBoxLayout()
-        toolbar.addWidget(QLabel("算法 ID"))
+        toolbar.setSpacing(12)
+        title = QLabel("算法中心")
+        title.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {t.text};")
+        toolbar.addWidget(title)
+        toolbar.addStretch()
+        algorithm_label = QLabel("算法 ID")
+        algorithm_label.setStyleSheet(f"color: {t.text_muted};")
+        toolbar.addWidget(algorithm_label)
         self.algorithm_id = QLineEdit(self.manifest.get("algorithm_id", ""))
-        toolbar.addWidget(self.algorithm_id, 1)
+        self.algorithm_id.setFixedWidth(200)
+        toolbar.addWidget(self.algorithm_id)
         self.refresh_button = QPushButton("刷新清单")
         self.refresh_button.clicked.connect(self.refresh_manifest)
         self.algorithm_id.returnPressed.connect(self.refresh_manifest)
         toolbar.addWidget(self.refresh_button)
+        self.cloud_button = QPushButton("云端下载")
+        self.cloud_button.clicked.connect(self._open_cloud_dialog)
+        toolbar.addWidget(self.cloud_button)
         layout.addLayout(toolbar)
-
-        cloud = QHBoxLayout()
-        self.cloud_algorithms = _model_selector("云端算法")
-        self.cloud_algorithms.setPlaceholderText("选择云端算法")
-        self.cloud_algorithms.activated.connect(self._select_cloud_algorithm)
-        cloud.addWidget(self.cloud_algorithms, 1)
-        self.cloud_button = QPushButton("获取云端算法")
-        self.cloud_button.clicked.connect(self.refresh_cloud_algorithms)
-        cloud.addWidget(self.cloud_button)
-        precision_label = QLabel("模型精度")
-        self.precision_selector = _model_selector(precision_label.text())
-        self.precision_selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.precision_selector.currentIndexChanged.connect(self._select_precision)
-        precision_label.setBuddy(self.precision_selector)
-        cloud.addWidget(precision_label)
-        cloud.addWidget(self.precision_selector)
-        layout.addLayout(cloud)
 
         # 隐藏表格仅保留给旧测试/旧调用读取，界面不再展示列表形式。
         self.table = QTableWidget(0, 8)
@@ -170,51 +168,53 @@ class ModelPanel(QWidget):
         self.table.itemSelectionChanged.connect(self._sync_precision_to_table)
         self.table.hide()
 
-        cloud_area = QLabel("云端可下载：选择精度后点击下载；一次只下载一个")
-        layout.addWidget(cloud_area)
+        # 本地算法卡片网格（两列）
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         holder = QWidget()
         self.cards_grid = QGridLayout(holder)
+        self.cards_grid.setContentsMargins(0, 0, 0, 0)
+        self.cards_grid.setHorizontalSpacing(12)
+        self.cards_grid.setVerticalSpacing(12)
         self.cards_grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.cards_grid.setColumnStretch(0, 1)
+        self.cards_grid.setColumnStretch(1, 1)
         scroll.setWidget(holder)
         layout.addWidget(scroll, 1)
 
-        actions = QHBoxLayout()
-        self.download_button = QPushButton("下载选中项")
-        self.cancel_button = QPushButton("取消下载")
-        self.cancel_button.setEnabled(False)
-        self.cancel_button.clicked.connect(self.cancel_download)
+        self._build_empty_state()
+        self._build_cloud_dialog()
+
+        # 旧加载/卸载按钮保留给旧测试与旧调用，界面改由卡片内按钮承担。
         self.load_button = QPushButton("加载选中项")
+        self.load_button.clicked.connect(self.load_selected)
+        self.load_button.hide()
         self.unload_button = QPushButton("卸载当前模型")
-        for button, slot in ((self.download_button, self.download_selected),
-                             (self.load_button, self.load_selected),
-                             (self.unload_button, self.unload)):
-            button.clicked.connect(slot)
-            actions.addWidget(button)
-        actions.addWidget(self.cancel_button)
-        actions.addStretch()
-        layout.addLayout(actions)
+        self.unload_button.clicked.connect(self.unload)
+        self.unload_button.hide()
+
+        # 底部紧凑下载状态条：状态 + 细进度条 + 详情入口
         self.download_panel = QWidget()
         download_layout = QVBoxLayout(self.download_panel)
         download_layout.setContentsMargins(0, 0, 0, 0)
-        download_heading = QHBoxLayout()
+        download_layout.setSpacing(6)
+        bar_row = QHBoxLayout()
+        bar_row.setSpacing(12)
         self.download_status = QLabel()
         self.download_status.setTextFormat(Qt.TextFormat.PlainText)
-        self.download_status.setWordWrap(True)
+        bar_row.addWidget(self.download_status, 1)
         self.download_detail_toggle = QToolButton()
         self.download_detail_toggle.setText("下载详情")
         self.download_detail_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.download_detail_toggle.setArrowType(Qt.ArrowType.RightArrow)
         self.download_detail_toggle.setCheckable(True)
-        download_heading.addWidget(self.download_status, 1)
-        download_heading.addWidget(self.download_detail_toggle)
-        download_layout.addLayout(download_heading)
+        bar_row.addWidget(self.download_detail_toggle)
+        download_layout.addLayout(bar_row)
         self.download_bar = QProgressBar()
         self.download_bar.setAccessibleName("模型下载进度")
         self.download_bar.setTextVisible(False)
-        self.download_bar.setFixedHeight(10)
-        t = tokens()
+        self.download_bar.setFixedHeight(8)
         self.download_bar.setStyleSheet(f"""
             QProgressBar {{ background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 4px; }}
             QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
@@ -239,6 +239,7 @@ class ModelPanel(QWidget):
         for label in (self.message, self.status):
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
+            label.setStyleSheet(f"color: {t.text_muted}; font-size: 12px;")
             layout.addWidget(label)
 
         self.timer = QTimer(self)
@@ -246,6 +247,90 @@ class ModelPanel(QWidget):
         self.timer.timeout.connect(self._refresh_download_rate)
         self.algorithm_id.textChanged.connect(self._update_controls)
         self._populate()
+
+    def _build_empty_state(self):
+        t = tokens()
+        self.empty_state = QWidget()
+        empty_layout = QVBoxLayout(self.empty_state)
+        empty_layout.setSpacing(8)
+        empty_layout.addStretch()
+        hint = QLabel("暂无本地模型")
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hint.setStyleSheet(f"font-size: 16px; color: {t.text_muted};")
+        empty_layout.addWidget(hint)
+        sub = QLabel("从云端下载并安装算法模型后，会显示在这里。")
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sub.setStyleSheet(f"color: {t.text_muted}; font-size: 12px;")
+        empty_layout.addWidget(sub)
+        button_row = QHBoxLayout()
+        button_row.addStretch()
+        open_cloud = QPushButton("打开云端下载")
+        open_cloud.clicked.connect(self._open_cloud_dialog)
+        button_row.addWidget(open_cloud)
+        button_row.addStretch()
+        empty_layout.addLayout(button_row)
+        empty_layout.addStretch()
+        self.empty_state.hide()
+
+    def _build_cloud_dialog(self):
+        """云端下载对话框：非模态，承载云端清单选择与下载操作。"""
+        t = tokens()
+        dialog = QDialog(self)
+        dialog.setWindowTitle("云端下载")
+        dialog.setModal(False)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(16)
+
+        heading = QLabel("从云端下载算法模型")
+        heading.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {t.text};")
+        layout.addWidget(heading)
+
+        catalog_label = QLabel("云端算法")
+        catalog_label.setStyleSheet(f"color: {t.text_muted};")
+        layout.addWidget(catalog_label)
+        self.cloud_algorithms = _model_selector("云端算法")
+        self.cloud_algorithms.setPlaceholderText("选择云端算法")
+        self.cloud_algorithms.activated.connect(self._select_cloud_algorithm)
+        layout.addWidget(self.cloud_algorithms)
+
+        precision_label = QLabel("模型精度")
+        precision_label.setStyleSheet(f"color: {t.text_muted};")
+        self.precision_selector = _model_selector(precision_label.text())
+        self.precision_selector.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.precision_selector.currentIndexChanged.connect(self._select_precision)
+        precision_label.setBuddy(self.precision_selector)
+        layout.addWidget(precision_label)
+        layout.addWidget(self.precision_selector)
+
+        self.download_button = QPushButton("下载选中项")
+        self.download_button.clicked.connect(self.download_selected)
+        self.cancel_button = QPushButton("取消下载")
+        self.cancel_button.setEnabled(False)
+        self.cancel_button.clicked.connect(self.cancel_download)
+        close_button = QPushButton("关闭")
+        close_button.clicked.connect(dialog.close)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(12)
+        buttons.addWidget(self.download_button)
+        buttons.addWidget(self.cancel_button)
+        buttons.addStretch()
+        buttons.addWidget(close_button)
+        layout.addLayout(buttons)
+
+        note = QLabel("一次只下载一个模型；下载进度与详情显示在主页面底部状态条。")
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color: {t.text_muted}; font-size: 12px;")
+        layout.addWidget(note)
+        layout.addStretch()
+
+        self.cloud_dialog = dialog
+
+    def _open_cloud_dialog(self):
+        self.cloud_dialog.show()
+        self.cloud_dialog.raise_()
+        self.cloud_dialog.activateWindow()
+        self.refresh_cloud_algorithms()
 
     @property
     def busy(self):
@@ -261,43 +346,90 @@ class ModelPanel(QWidget):
         self._populate()
 
     def _refresh_cards(self):
-        from ui.theme import tokens
         t = tokens()
-        while self.cards_grid.count():
-            item = self.cards_grid.takeAt(0)
+        grid = self.cards_grid
+        while grid.count():
+            item = grid.takeAt(0)
             widget = item.widget()
-            if widget:
+            if widget and widget is not self.empty_state:
                 widget.deleteLater()
         self.cards.clear()
 
         loaded = {tuple(item["key"]) for item in self.engine.loaded_models()}
-        for index, entry in enumerate(self.rows):
-            key = self._key(entry)
-            local = self.local.get(key)
-            card = QFrame()
-            card.setStyleSheet(
-                f"QFrame {{ background: {t.card_bg}; border: 2px solid {t.card_border}; "
-                f"border-radius: 8px; }}"
-            )
-            card_layout = QVBoxLayout(card)
-            card_layout.addWidget(QLabel(f"{key[0]} / {key[1].upper()}"))
-            state = "已加载" if key in loaded else ("已安装" if local else "云端可下载")
-            card_layout.addWidget(QLabel(state))
-            if local:
-                load = QPushButton("加载")
-                load.clicked.connect(lambda _checked=False, k=key: self.engine.load_model(k))
-                unload = QPushButton("卸载")
-                unload.clicked.connect(lambda _checked=False, k=key: self.engine.unload_model(k))
-                delete = QPushButton("删除")
-                delete.clicked.connect(lambda _checked=False, k=key: self.delete_selected(k))
-                for button in (load, unload, delete):
-                    card_layout.addWidget(button)
-            else:
-                download = QPushButton("下载")
-                download.clicked.connect(lambda _checked=False, e=entry: self.download_selected(e))
-                card_layout.addWidget(download)
+        entries = sorted(self.local.items(), key=lambda item: (item[0][0], item[0][1]))
+        self.empty_state.setVisible(not entries)
+        if not entries:
+            grid.addWidget(self.empty_state, 0, 0, 1, 2)
+            return
+        for index, (key, entry) in enumerate(entries):
+            card = self._create_model_card(key, entry, key in loaded, t)
             self.cards[key] = card
-            self.cards_grid.addWidget(card, index // 3, index % 3)
+            grid.addWidget(card, index // 2, index % 2)
+
+    def _create_model_card(self, key, entry, is_loaded, t):
+        card = QFrame()
+        card.setFrameStyle(QFrame.Shape.NoFrame)
+        card.setFixedHeight(150)
+        card.setObjectName("modelCard")
+        card.setStyleSheet(
+            f"#modelCard {{ background: {t.card_bg}; border: 2px solid {t.card_border}; "
+            f"border-radius: 8px; }}"
+            f"#modelCard:hover {{ border-color: {t.accent}; }}"
+        )
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(6)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        title_row = QHBoxLayout()
+        title_row.setSpacing(8)
+        title = QLabel(f"{key[0]} / {key[1].upper()}")
+        title.setStyleSheet(f"font-size: 15px; font-weight: 600; color: {t.text};")
+        title_row.addWidget(title)
+        title_row.addStretch()
+        badge = QLabel("已加载" if is_loaded else "已安装")
+        badge.setStyleSheet(
+            f"font-size: 12px; color: {t.success if is_loaded else t.text_muted}; "
+            f"background: {t.surface_alt}; padding: 2px 8px; border-radius: 4px;"
+        )
+        title_row.addWidget(badge)
+        layout.addLayout(title_row)
+
+        meta = []
+        size = entry.get("file_size")
+        if size:
+            meta.append(_format_bytes(size))
+        if entry.get("top1") is not None:
+            meta.append(f"Top-1 {entry['top1']:.1%}")
+        if entry.get("latency_ms_ref") is not None:
+            meta.append(f"参考延迟 {entry['latency_ms_ref']:.0f} ms")
+        meta_label = QLabel(" · ".join(meta) if meta else "本地已安装")
+        meta_label.setStyleSheet(f"font-size: 12px; color: {t.text_muted};")
+        layout.addWidget(meta_label)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        load = QPushButton("加载")
+        load.clicked.connect(lambda _checked=False, k=key: self._load_from_card(k))
+        unload = QPushButton("卸载")
+        unload.clicked.connect(lambda _checked=False, k=key: self._unload_from_card(k))
+        delete = QPushButton("删除")
+        delete.clicked.connect(lambda _checked=False, k=key: self.delete_selected(k))
+        for button in (load, unload, delete):
+            actions.addWidget(button)
+        actions.addStretch()
+        layout.addLayout(actions)
+        return card
+
+    def _load_from_card(self, key):
+        self.engine.load_model(key)
+        self._refresh_cards()
+        self.refresh_status()
+
+    def _unload_from_card(self, key):
+        self.engine.unload_model(key)
+        self._refresh_cards()
+        self.refresh_status()
 
     def delete_selected(self, key: tuple[str, str]):
         if key in {tuple(item["key"]) for item in self.engine.loaded_models()}:

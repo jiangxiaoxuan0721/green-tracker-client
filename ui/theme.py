@@ -37,31 +37,31 @@ class Theme:
 
 THEMES = {
     "light": Theme(
-        bg="#F2F6FA", surface="#FFFFFF", surface_alt="#EAF1F6", border="#D3DEE7",
-        text="#1E2A35", text_muted="#5D6D7B", text_on_accent="#FFFFFF",
+        bg="#F2F6FA", surface="#FFFFFF", surface_alt="#E8F0F6", border="#C9D7E2",
+        text="#1E2A35", text_muted="#546575", text_on_accent="#FFFFFF",
         accent="#2E7D8C", accent_hover="#246674", success="#2E9B6A",
-        warning="#D98A2B", danger="#D95D5D",
+        warning="#C97A1E", danger="#D95D5D",
         nav_bg="#FFFFFF", nav_text="#2B3945", nav_active_bg="#2E7D8C",
         nav_active_text="#FFFFFF", statusbar_bg="#FFFFFF",
-        card_bg="#FFFFFF", card_border="#D3DEE7",
+        card_bg="#FFFFFF", card_border="#C9D7E2",
     ),
     "dark_sidebar": Theme(
-        bg="#F2F6FA", surface="#FFFFFF", surface_alt="#EAF1F6", border="#D3DEE7",
-        text="#1E2A35", text_muted="#5D6D7B", text_on_accent="#FFFFFF",
+        bg="#F2F6FA", surface="#FFFFFF", surface_alt="#E8F0F6", border="#C9D7E2",
+        text="#1E2A35", text_muted="#546575", text_on_accent="#FFFFFF",
         accent="#2E7D8C", accent_hover="#246674", success="#2E9B6A",
-        warning="#D98A2B", danger="#D95D5D",
+        warning="#C97A1E", danger="#D95D5D",
         nav_bg="#16212B", nav_text="#C5D1DB", nav_active_bg="#2E7D8C",
         nav_active_text="#FFFFFF", statusbar_bg="#FFFFFF",
-        card_bg="#FFFFFF", card_border="#D3DEE7",
+        card_bg="#FFFFFF", card_border="#C9D7E2",
     ),
     "dark": Theme(
-        bg="#0F171F", surface="#17232D", surface_alt="#1F2E3A", border="#2C3E4D",
-        text="#E6EEF3", text_muted="#9FB0BD", text_on_accent="#F8FCFD",
-        accent="#48A9B8", accent_hover="#66C3D0", success="#4CAF7A",
-        warning="#E6A84A", danger="#E06C6C",
-        nav_bg="#0A1117", nav_text="#B7C6D1", nav_active_bg="#266E79",
-        nav_active_text="#F8FCFD", statusbar_bg="#111A22",
-        card_bg="#17232D", card_border="#2C3E4D",
+        bg="#0F171F", surface="#1B2B37", surface_alt="#243745", border="#3E566B",
+        text="#EDF4F8", text_muted="#B3C4D0", text_on_accent="#0B1319",
+        accent="#5EC4D4", accent_hover="#7DD5E2", success="#55C08B",
+        warning="#F0B75F", danger="#EC7E7E",
+        nav_bg="#0A1117", nav_text="#C7D6E0", nav_active_bg="#2B7F8D",
+        nav_active_text="#FFFFFF", statusbar_bg="#111A22",
+        card_bg="#16242F", card_border="#3A5165",
     ),
 }
 
@@ -115,18 +115,56 @@ def qss() -> str:
 QWidget {{ background: {t.bg}; color: {t.text}; }}
 QPushButton {{
     background: {t.surface}; color: {t.text};
-    border: 2px solid {t.border}; border-radius: 6px; padding: 6px 14px;
+    border: 1px solid {t.border}; border-radius: 8px; padding: 7px 14px;
 }}
-QPushButton:hover {{ border-color: {t.accent}; }}
-QPushButton:disabled {{ color: {t.text_muted}; background: {t.surface_alt}; }}
-QLineEdit, QComboBox, QPlainTextEdit {{
+QPushButton:hover {{ border-color: {t.accent}; background: {t.surface_alt}; }}
+QPushButton:pressed {{ background: {t.surface_alt}; border-color: {t.accent}; }}
+QPushButton:disabled {{ color: {t.text_muted}; background: {t.surface_alt}; border-color: {t.border}; }}
+QLineEdit, QComboBox, QPlainTextEdit, QTextEdit, QListWidget {{
     background: {t.surface}; color: {t.text};
-    border: 1px solid {t.border}; border-radius: 4px; padding: 4px 8px;
+    border: 1px solid {t.border}; border-radius: 8px; padding: 6px 10px;
+    selection-background-color: {t.accent}; selection-color: {t.text_on_accent};
 }}
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QTextEdit:focus {{
+    border-color: {t.accent};
+}}
+QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox QAbstractItemView {{
+    background: {t.surface}; color: {t.text};
+    border: 1px solid {t.border}; border-radius: 6px;
+    selection-background-color: {t.accent}; selection-color: {t.text_on_accent};
+    outline: 0;
+}}
+QListWidget {{ padding: 4px; }}
+QListWidget::item {{ padding: 6px 8px; border-radius: 6px; }}
+QListWidget::item:hover {{ background: {t.surface_alt}; }}
+QListWidget::item:selected {{ background: {t.accent}; color: {t.text_on_accent}; }}
+QTabWidget::pane {{
+    border: 1px solid {t.border}; border-radius: 10px;
+    background: {t.card_bg}; top: 2px;
+}}
+QTabBar::tab {{
+    background: transparent; color: {t.text_muted};
+    border: none; border-radius: 8px;
+    padding: 8px 18px; margin-right: 4px; font-weight: 600;
+}}
+QTabBar::tab:hover {{ color: {t.text}; background: {t.surface_alt}; }}
+QTabBar::tab:selected {{ color: {t.accent}; background: {t.surface_alt}; }}
+QGroupBox {{
+    background: {t.card_bg}; color: {t.text};
+    border: 1px solid {t.card_border}; border-radius: 10px;
+    margin-top: 12px; padding: 16px 14px 14px 14px;
+    font-weight: 600;
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin; subcontrol-position: top left;
+    left: 14px; padding: 0 6px; color: {t.text_muted};
+}}
+QScrollArea {{ border: none; background: transparent; }}
 QStatusBar {{ background: {t.statusbar_bg}; color: {t.text}; }}
 QToolTip {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.border}; }}
 QMenu {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.border}; padding: 4px; }}
-QMenu::item {{ padding: 6px 18px; border-radius: 4px; }}
+QMenu::item {{ padding: 6px 18px; border-radius: 6px; }}
 QMenu::item:selected {{ background: {t.accent}; color: {t.text_on_accent}; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: {t.border}; min-height: 30px; border-radius: 4px; }}
@@ -172,8 +210,8 @@ class LegacyPalette:
             "warning_hover": t.warning,
             "log_bg": THEMES["dark"].nav_bg,
             "log_text": THEMES["dark"].text,
-            "log_border": t.border,
-            "log_time": t.text_muted,
+            "log_border": "#2A3B4A",
+            "log_time": "#8FA3B5",
             "log_info": "#4EC9B0",
             "log_error": "#F44747",
             "log_warn": "#DCDCAA",

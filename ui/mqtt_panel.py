@@ -18,11 +18,11 @@ from datetime import datetime
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QTextEdit, QLineEdit, QComboBox, QGroupBox, QScrollArea,
+    QTextEdit, QLineEdit, QComboBox, QTabWidget,
     QSplitter, QFrame, QListWidgetItem, QListWidget, QSizePolicy,
 )
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QFont, QColor, QTextOption
+from PyQt6.QtGui import QColor, QTextOption
 
 from api.cloud_state import get_cloud_state
 from mqtt.manager import MQTTService
@@ -34,41 +34,83 @@ from mqtt.manager import MQTTService
 
 from ui.theme import LEGACY_COLORS as C
 
-STYLES = {
-    "panel": f"""
+def _panel_style() -> str:
+    """根据当前主题 token 生成面板样式（主题切换后重新生成，避免颜色被固化）。"""
+    return f"""
         QWidget#MqttPanel {{ background-color: {C['bg']}; }}
         QLabel {{ color: {C['text']}; font-size: 13px; }}
-        QGroupBox {{
-            font-size: 13px;
-            font-weight: 600;
+        QLabel#pageTitle {{
             color: {C['text']};
-            border: 1px solid {C['border']};
-            border-radius: 6px;
-            margin-top: 8px;
-            padding-top: 16px;
+            font-size: 20px;
+            font-weight: 600;
         }}
-        QGroupBox::title {{
-            subcontrol-origin: margin;
-            left: 12px;
-            padding: 0 6px;
+        QLabel#cardTitle {{
+            color: {C['text']};
+            font-size: 14px;
+            font-weight: 600;
+        }}
+        QLabel#fieldLabel {{
+            color: {C['text_sub']};
+            font-size: 13px;
+            min-width: 88px;
+        }}
+        QLabel#infoValue {{
+            color: {C['text']};
+            font-weight: 500;
+            background-color: transparent;
+            border: none;
+        }}
+        QLabel#resultLabel {{
+            color: {C['text_sub']};
+            font-size: 13px;
+            margin-top: 4px;
+        }}
+        QFrame#mqttCard {{
+            background-color: {C['card']};
+            border: 1px solid {C['border']};
+            border-radius: 10px;
         }}
         QPushButton {{
             font-size: 13px;
             font-weight: 500;
-            padding: 6px 16px;
-            border-radius: 4px;
+            padding: 7px 16px;
+            border-radius: 8px;
             border: 1px solid {C['border']};
             background-color: {C['card']};
             color: {C['text']};
+        }}
+        QPushButton:hover {{
+            border-color: {C['accent']};
+            background-color: {C['surface_alt']};
+        }}
+        QPushButton:pressed {{ background-color: {C['surface_alt']}; }}
+        QPushButton[variant="primary"] {{
+            background-color: {C['accent']};
+            color: {C['text_on_accent']};
+            border: 1px solid {C['accent']};
+        }}
+        QPushButton[variant="primary"]:hover {{
+            background-color: {C['accent_hover']};
+            border-color: {C['accent_hover']};
+        }}
+        QPushButton[variant="danger"] {{
+            background-color: {C['danger']};
+            color: {C['text_on_accent']};
+            border: 1px solid {C['danger']};
+        }}
+        QPushButton[variant="danger"]:hover {{
+            background-color: {C['danger']};
+            border-color: {C['danger']};
         }}
         QLineEdit, QComboBox {{
             font-size: 13px;
-            padding: 6px 10px;
+            padding: 7px 10px;
             border: 1px solid {C['border']};
-            border-radius: 4px;
+            border-radius: 8px;
             background-color: {C['card']};
             color: {C['text']};
         }}
+        QLineEdit:focus, QComboBox:focus {{ border-color: {C['accent']}; }}
         /* 下拉列表是独立的弹出窗口，不会继承 QComboBox 自身的前景色。
            Windows 深色主题下 Qt 6.5+ 会给出白色前景，与这里的浅色卡片背景
            重合导致文字几乎不可见（Linux 桌面默认浅色，故不暴露），
@@ -79,11 +121,13 @@ STYLES = {
             selection-background-color: {C['accent']};
             selection-color: {C['text_on_accent']};
             border: 1px solid {C['border']};
+            border-radius: 6px;
+            outline: 0;
         }}
         QComboBox::item {{
             background-color: {C['card']};
             color: {C['text']};
-            padding: 4px 8px;
+            padding: 6px 8px;
         }}
         QComboBox::item:selected {{
             background-color: {C['accent']};
@@ -93,11 +137,47 @@ STYLES = {
             font-family: 'JetBrains Mono', 'Consolas', 'Monospace';
             font-size: 12px;
             border: 1px solid {C['border']};
-            border-radius: 4px;
+            border-radius: 8px;
             background-color: {C['card']};
             color: {C['text']};
+            padding: 6px;
         }}
-    """,
+        QTextEdit#resultView {{
+            background-color: {C['log_bg']};
+            color: {C['log_text']};
+            border: 1px solid {C['log_border']};
+            border-radius: 8px;
+            padding: 8px;
+        }}
+        QListWidget::item {{ padding: 6px 8px; border-radius: 6px; }}
+        QListWidget::item:hover {{ background-color: {C['surface_alt']}; }}
+        QListWidget::item:selected {{
+            background-color: {C['accent']};
+            color: {C['text_on_accent']};
+        }}
+        QTabWidget::pane {{ border: none; background: transparent; }}
+        QTabBar::tab {{
+            background: transparent;
+            color: {C['text_sub']};
+            padding: 8px 18px;
+            margin-right: 4px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+        }}
+        QTabBar::tab:hover {{
+            color: {C['text']};
+            background-color: {C['surface_alt']};
+        }}
+        QTabBar::tab:selected {{
+            color: {C['accent']};
+            background-color: {C['surface_alt']};
+        }}
+    """
+
+
+STYLES = {
+    "panel": _panel_style(),
 }
 
 
@@ -117,22 +197,22 @@ class StatusBadge(QLabel):
     def _set_connected(self):
         self.setText("● 已连接")
         self.setStyleSheet(
-            f"background-color: {C['success']}; color: white; "
-            f"font-weight: 600;"
+            f"background-color: {C['success']}; color: {C['text_on_accent']}; "
+            f"border-radius: 13px; font-weight: 600;"
         )
 
     def _set_connecting(self):
         self.setText("○ 连接中...")
         self.setStyleSheet(
-            f"background-color: {C['warning']}; color: white; "
-            f"font-weight: 600;"
+            f"background-color: {C['warning']}; color: {C['text_on_accent']}; "
+            f"border-radius: 13px; font-weight: 600;"
         )
 
     def _set_disconnected(self):
         self.setText("✕ 未连接")
         self.setStyleSheet(
             f"background-color: {C['muted']}; color: {C['text']}; "
-            f"font-weight: 600;"
+            f"border-radius: 13px; font-weight: 600;"
         )
 
     def update_status(self, connected: bool):
@@ -153,10 +233,10 @@ class CloudBadge(QLabel):
     """
 
     _STATES = {
-        "syncing": ("◌ 同步中", C["warning"], C["text"]),
-        "unauthorized": ("✕ 未授权", C["muted"], C["text"]),
-        "controlled": ("● 已受控", C["success"], "white"),
-        "revoked": ("! 已撤销", C["danger"], "white"),
+        "syncing": ("◌ 同步中", "warning", "text_on_accent"),
+        "unauthorized": ("✕ 未授权", "muted", "text"),
+        "controlled": ("● 已受控", "success", "text_on_accent"),
+        "revoked": ("! 已撤销", "danger", "text_on_accent"),
     }
 
     def __init__(self):
@@ -166,10 +246,11 @@ class CloudBadge(QLabel):
         self.set_state("syncing")
 
     def set_state(self, name: str, tooltip: str = ""):
-        text, bg, fg = self._STATES.get(name, self._STATES["syncing"])
+        text, bg_key, fg_key = self._STATES.get(name, self._STATES["syncing"])
         self.setText(text)
         self.setStyleSheet(
-            f"background-color: {bg}; color: {fg}; font-weight: 600;")
+            f"background-color: {C[bg_key]}; color: {C[fg_key]}; "
+            f"border-radius: 13px; font-weight: 600;")
         self.setToolTip(tooltip or text)
 
 
@@ -185,13 +266,14 @@ class LogViewer(QTextEdit):
     def __init__(self):
         super().__init__()
         self.setReadOnly(True)
-        self.setMinimumHeight(120)
+        self.setMinimumHeight(160)
         self.setStyleSheet(f"""
             QTextEdit {{
                 background-color: {C['log_bg']};
                 color: {C['log_text']};
                 border: 1px solid {C['log_border']};
-                border-radius: 4px;
+                border-radius: 8px;
+                padding: 8px;
                 font-family: 'JetBrains Mono', 'Consolas', monospace;
                 font-size: 12px;
             }}
@@ -337,19 +419,38 @@ class MqttPanel(QWidget):
     # UI 构建
     # -----------------------------------------------------------------
 
+    def _build_card(self):
+        """创建统一样式的卡片容器。"""
+        card = QFrame()
+        card.setObjectName("mqttCard")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+        return card, layout
+
+    @staticmethod
+    def _set_button_variant(button: QPushButton, variant: str):
+        """切换按钮语义样式（primary / danger），并刷新动态属性对应的 QSS。"""
+        button.setProperty("variant", variant)
+        style = button.style()
+        style.unpolish(button)
+        style.polish(button)
+        button.update()
+
     def _init_ui(self):
-        self.setStyleSheet(STYLES["panel"])
+        self.setStyleSheet(_panel_style())
 
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(16, 16, 16, 16)
-        main_layout.setSpacing(12)
+        main_layout.setContentsMargins(20, 20, 20, 20)
+        main_layout.setSpacing(16)
 
         # ===== 顶部工具栏 =====
         toolbar = QHBoxLayout()
+        toolbar.setSpacing(12)
 
         # 标题（左侧，与其他页面一致）
         title_label = QLabel("MQTT 控制台")
-        title_label.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {C['text']};")
+        title_label.setObjectName("pageTitle")
         toolbar.addWidget(title_label)
 
         toolbar.addStretch()
@@ -364,35 +465,34 @@ class MqttPanel(QWidget):
         # 启动/停止按钮
         self.btn_toggle = QPushButton("启动 MQTT")
         self.btn_toggle.setFixedHeight(36)
-        self.btn_toggle.setMinimumWidth(110)
-        self.btn_toggle.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: {C['accent']};
-                color: white;
-                border: 2px solid {C['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {C['accent_hover']}; }}
-        """)
+        self.btn_toggle.setMinimumWidth(112)
         self.btn_toggle.clicked.connect(self._on_toggle_clicked)
         toolbar.addWidget(self.btn_toggle)
 
         main_layout.addLayout(toolbar)
 
-        # ===== 分割布局：左（信息 / 命令 / 日志）| 右（命令调试）=====
+        # ===== 分割布局：左（信息 / 命令 / 日志 Tab）| 右（命令调试卡片）=====
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setHandleWidth(10)
+        splitter.setChildrenCollapsible(False)
 
-        # 左侧：设备信息 + 已注册命令 + 消息日志
+        # 左侧：设备信息 + 已注册命令 + 消息日志，用 Tab 收纳降低拥挤感
         left_panel = QWidget()
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(12)
+        left_layout.setSpacing(0)
 
-        # 客户端信息组
-        info_group = QGroupBox("客户端信息")
-        info_layout = QVBoxLayout(info_group)
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("mqttTabs")
+        self.tabs.setUsesScrollButtons(False)
+        self.tabs.setContentsMargins(0, 0, 0, 0)
+
+        # --- Tab 1：设备信息 ---
+        info_card, info_layout = self._build_card()
+        info_title = QLabel("客户端信息")
+        info_title.setObjectName("cardTitle")
+        info_layout.addWidget(info_title)
+
         self.info_labels: dict[str, QLabel] = {}
         for key, label_text in [
             ("device_id", "设备 ID"),
@@ -402,14 +502,12 @@ class MqttPanel(QWidget):
             ("uptime", "运行时长"),
         ]:
             row = QHBoxLayout()
+            row.setSpacing(12)
             name_lbl = QLabel(f"{label_text}:")
-            name_lbl.setStyleSheet(f"color: {C['text_sub']}; min-width: 70px;")
+            name_lbl.setObjectName("fieldLabel")
             val_lbl = QLabel("--")
+            val_lbl.setObjectName("infoValue")
             val_lbl.setTextFormat(Qt.TextFormat.PlainText)
-            val_lbl.setStyleSheet(f"""
-                color: {C['text']}; font-weight: 500;
-                background-color: transparent;
-            """)
             val_lbl.setSizePolicy(
                 val_lbl.sizePolicy().Policy.Expanding,
                 val_lbl.sizePolicy().Policy.Preferred
@@ -419,132 +517,112 @@ class MqttPanel(QWidget):
             info_layout.addLayout(row)
             self.info_labels[key] = val_lbl
         info_layout.addStretch()
-        left_layout.addWidget(info_group, 0)
+        self.tabs.addTab(info_card, "设备信息")
 
-        # 已注册命令列表
-        cmd_group = QGroupBox("已注册命令")
-        cmd_layout = QVBoxLayout(cmd_group)
+        # --- Tab 2：已注册命令 ---
+        cmd_card, cmd_layout = self._build_card()
+        cmd_title = QLabel("已注册命令")
+        cmd_title.setObjectName("cardTitle")
+        cmd_layout.addWidget(cmd_title)
+
+        cmd_hint = QLabel("禁用的命令会置灰保留，便于排查策略配置")
+        cmd_hint.setStyleSheet(f"color: {C['text_sub']}; font-size: 12px;")
+        cmd_layout.addWidget(cmd_hint)
+
         self.cmd_list = QListWidget()
-        self.cmd_list.setMaximumHeight(140)
-        cmd_layout.addWidget(self.cmd_list)
-        left_layout.addWidget(cmd_group, 0)
+        self.cmd_list.setMinimumHeight(160)
+        self.cmd_list.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+        cmd_layout.addWidget(self.cmd_list, 1)
+        self.tabs.addTab(cmd_card, "命令")
 
-        # --- 消息日志（放在已注册命令下方）---
-        log_group = QGroupBox("消息日志")
-        log_outer = QVBoxLayout(log_group)
+        # --- Tab 3：消息日志 ---
+        log_card, log_layout = self._build_card()
+        log_header = QHBoxLayout()
+        log_header.setSpacing(12)
+        log_title = QLabel("消息日志")
+        log_title.setObjectName("cardTitle")
+        log_header.addWidget(log_title)
+        log_header.addStretch()
+
+        self.btn_clear_log = QPushButton("清空日志")
+        self.btn_clear_log.setMinimumHeight(32)
+        self.btn_clear_log.setMinimumWidth(92)
+        self.btn_clear_log.clicked.connect(lambda: self.log_viewer.clear_log())
+        log_header.addWidget(self.btn_clear_log)
+        log_layout.addLayout(log_header)
+
         self.log_viewer = LogViewer()
-        log_outer.addWidget(self.log_viewer, 1)
+        log_layout.addWidget(self.log_viewer, 1)
+        self.tabs.addTab(log_card, "日志")
 
-        log_toolbar = QHBoxLayout()
-        btn_clear_log = QPushButton("清空日志")
-        btn_clear_log.setFixedHeight(32)
-        btn_clear_log.setMinimumWidth(90)
-        btn_clear_log.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 13px;
-                padding: 6px 14px;
-                background-color: {C['card']};
-                color: {C['text']};
-                border: 2px solid {C['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {C['bg']}; border-color: {C['accent']}; }}
-        """)
-        btn_clear_log.clicked.connect(lambda: self.log_viewer.clear_log())
-        log_toolbar.addWidget(btn_clear_log)
-        log_toolbar.addStretch()
-        log_outer.addLayout(log_toolbar)
-
-        left_layout.addWidget(log_group, 1)
+        left_layout.addWidget(self.tabs)
         splitter.addWidget(left_panel)
 
         # 右侧：手动命令发送
-        right_panel = QWidget()
-        right_layout = QVBoxLayout(right_panel)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-
-        send_group = QGroupBox("命令调试")
-        send_layout = QVBoxLayout(send_group)
+        right_card, send_layout = self._build_card()
+        send_title = QLabel("命令调试")
+        send_title.setObjectName("cardTitle")
+        send_layout.addWidget(send_title)
 
         # 命令选择
         sel_row = QHBoxLayout()
-        sel_row.addWidget(QLabel("命令:"))
+        sel_row.setSpacing(10)
+        cmd_label = QLabel("命令:")
+        cmd_label.setObjectName("fieldLabel")
+        sel_row.addWidget(cmd_label)
         self.combo_command = QComboBox()
         self.combo_command.setEditable(True)
         self.combo_command.setPlaceholderText("输入或选择命令...")
-        sel_row.addWidget(self.combo_command)
+        self.combo_command.setMinimumHeight(34)
+        sel_row.addWidget(self.combo_command, 1)
         send_layout.addLayout(sel_row)
 
         # 参数输入
         param_row = QHBoxLayout()
-        param_row.addWidget(QLabel("参数 (JSON):"))
+        param_row.setSpacing(10)
+        param_label = QLabel("参数 (JSON):")
+        param_label.setObjectName("fieldLabel")
+        param_row.addWidget(param_label)
         self.input_params = QLineEdit()
         self.input_params.setPlaceholderText('{"key":"value"} (可选)')
-        param_row.addWidget(self.input_params)
+        self.input_params.setMinimumHeight(34)
+        param_row.addWidget(self.input_params, 1)
         send_layout.addLayout(param_row)
 
         # 执行模式 & 按钮
         btn_row = QHBoxLayout()
-        btn_local = QPushButton("本地执行")
-        btn_local.setFixedHeight(36)
-        btn_local.setMinimumWidth(90)
-        btn_local.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: {C['card']};
-                color: {C['text']};
-                border: 2px solid {C['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {C['bg']}; border-color: {C['accent']}; }}
-        """)
-        btn_local.clicked.connect(self._on_send_local)
-        btn_row.addWidget(btn_local)
+        btn_row.setSpacing(10)
 
-        btn_remote = QPushButton("远程发送")
-        btn_remote.setFixedHeight(36)
-        btn_remote.setMinimumWidth(90)
-        btn_remote.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: {C['accent']};
-                color: white;
-                border: 2px solid {C['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {C['accent_hover']}; }}
-        """)
-        btn_remote.clicked.connect(self._on_send_remote)
-        btn_row.addWidget(btn_remote)
+        self.btn_local = QPushButton("本地执行")
+        self.btn_local.setMinimumHeight(36)
+        self.btn_local.setMinimumWidth(96)
+        self.btn_local.clicked.connect(self._on_send_local)
+        btn_row.addWidget(self.btn_local)
 
-        btn_refresh = QPushButton("刷新")
-        btn_refresh.setFixedHeight(36)
-        btn_refresh.setMinimumWidth(90)
-        btn_refresh.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: {C['card']};
-                color: {C['text']};
-                border: 2px solid {C['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {C['bg']}; border-color: {C['accent']}; }}
-        """)
-        btn_refresh.clicked.connect(self._refresh_commands)
-        btn_row.addWidget(btn_refresh)
+        self.btn_remote = QPushButton("远程发送")
+        self.btn_remote.setMinimumHeight(36)
+        self.btn_remote.setMinimumWidth(96)
+        self._set_button_variant(self.btn_remote, "primary")
+        self.btn_remote.clicked.connect(self._on_send_remote)
+        btn_row.addWidget(self.btn_remote)
+
+        self.btn_refresh = QPushButton("刷新")
+        self.btn_refresh.setMinimumHeight(36)
+        self.btn_refresh.setMinimumWidth(96)
+        self.btn_refresh.clicked.connect(self._refresh_commands)
+        btn_row.addWidget(self.btn_refresh)
         btn_row.addStretch()
         send_layout.addLayout(btn_row)
 
-        # 结果显示：标题固定高度，剩余空间全部给结果面板
-        result_label = QLabel("执行结果:")
-        result_label.setFixedHeight(24)
-        result_label.setStyleSheet("margin-top: 8px;")
-        send_layout.addWidget(result_label)
+        # 结果显示：剩余空间全部给结果面板
+        self.result_label = QLabel("执行结果:")
+        self.result_label.setObjectName("resultLabel")
+        send_layout.addWidget(self.result_label)
 
         self.result_view = QTextEdit()
+        self.result_view.setObjectName("resultView")
         self.result_view.setReadOnly(True)
         # 按控件宽度换行：优先在词边界断开，超长无空格行（JSON / base64）直接硬断，
         # 保证结果始终落在可视宽度内，不出现横向滚动条
@@ -554,21 +632,12 @@ class MqttPanel(QWidget):
         self.result_view.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
-        self.result_view.setStyleSheet(f"""
-            QTextEdit {{
-                background-color: {C['log_bg']};
-                color: {C['log_text']};
-                font-family: 'JetBrains Mono', 'Consolas', monospace;
-                font-size: 12px;
-            }}
-        """)
         send_layout.addWidget(self.result_view, 1)
 
-        right_layout.addWidget(send_group, 1)
-        splitter.addWidget(right_panel)
+        splitter.addWidget(right_card)
 
         # 左右初始宽度比例
-        splitter.setSizes([560, 620])
+        splitter.setSizes([540, 580])
 
         main_layout.addWidget(splitter, 1)
 
@@ -662,30 +731,8 @@ class MqttPanel(QWidget):
         """更新启停按钮状态。"""
         running = self.service.is_running
         self.btn_toggle.setText("停止 MQTT" if running else "启动 MQTT")
-        if running:
-            self.btn_toggle.setStyleSheet(f"""
-                QPushButton {{
-                    font-size: 14px;
-                    padding: 8px 16px;
-                    background-color: {C['danger']};
-                    color: white;
-                    border: 2px solid {C['border']};
-                    border-radius: 4px;
-                }}
-                QPushButton:hover {{ background-color: {C['danger']}; }}
-            """)
-        else:
-            self.btn_toggle.setStyleSheet(f"""
-                QPushButton {{
-                    font-size: 14px;
-                    padding: 8px 16px;
-                    background-color: {C['accent']};
-                    color: white;
-                    border: 2px solid {C['border']};
-                    border-radius: 4px;
-                }}
-                QPushButton:hover {{ background-color: {C['accent_hover']}; }}
-            """)
+        self._set_button_variant(self.btn_toggle,
+                                 "danger" if running else "primary")
 
     def _on_send_local(self):
         """本地执行命令（不经过 Broker）。"""
