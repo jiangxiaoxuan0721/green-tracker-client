@@ -44,6 +44,12 @@ def test_lists_sessions_with_pending_counts(entry):
     assert page.table.rowCount() == 2
     names = {page.table.item(r, 0).text() for r in range(2)}
     assert names == {"full", "todo"}
+    pending_by_name = {
+        page.table.item(r, 0).text(): page.table.item(r, 2).text()
+        for r in range(page.table.rowCount())
+    }
+    assert pending_by_name["todo"] == "2"
+    assert pending_by_name["full"] == "0"
 
 
 def test_open_navigates_to_batch_upload_page(entry, monkeypatch):
