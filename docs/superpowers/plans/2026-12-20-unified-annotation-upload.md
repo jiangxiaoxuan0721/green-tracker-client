@@ -198,7 +198,8 @@ def _run_inference(session_id: str, image_path: str, model_key, raw_data_id: str
         with _lock(path):
             saved = _read(path, image)
             digest = _image_digest(image_path)
-            if raw_data_id is None:
+            # 内容变化（digest 不同）时旧 raw_data_id 属于旧内容，不沿用（与原 infer_and_report 语义一致）。
+            if raw_data_id is None and saved.get("image_sha256") in (None, digest):
                 raw_data_id = saved.get("raw_data_id")
             if saved.get("image_sha256") == digest:
                 # 同内容图片已有算法标注，直接复用并按需补报。
@@ -287,7 +288,7 @@ def annotation_state(session_id: str, image: str) -> str:
     return "reported" if saved.get("reported_at") else "pending"
 ```
 
-注意：原 `infer_and_report` 的语义差异只有一处——旧代码在 `image_sha256` 相同且未上报时也会返回 saved 不重跑；新 `_run_inference` 保持一致（同内容复用），`record.server_data_id` 仍优先于 JSON 中已有的 `raw_data_id`（`raw_data_id = raw_data_id or saved.get(...)` 等价改为「传入值非 None 时覆盖」：`if raw_data_id is None: raw_data_id = saved.get(...)`；传入 None 时沿用 JSON 值，语义与旧代码一致）。
+注意：原 `infer_and_report` 的语义保留两点——同内容图片（digest 相同）复用已保存结果不重跑；内容变化时旧 `raw_data_id` 不沿用（旧 ID 属于旧内容），仅当传入 `record.server_data_id` 非 None 时覆盖。`save_algorithm_annotation` 传入 `raw_data_id=None`，等价于无 `server_data_id` 的采集记录路径。
 
 - [ ] **Step 4: 运行测试确认通过**
 
