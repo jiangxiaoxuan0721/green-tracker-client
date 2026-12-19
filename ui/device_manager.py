@@ -13,7 +13,25 @@ from PyQt6.QtGui import QColor, QPalette
 from device import scan_devices, get_device_state_manager, DeviceStatus
 
 
-from ui.theme import LEGACY_COLORS as COLORS
+from ui.theme import (
+    CARD_GRID_SPACING,
+    CARD_HEIGHT,
+    CARD_PADDING,
+    CARD_SPACING,
+    ElidedLabel,
+    LEGACY_COLORS as COLORS,
+    PAGE_MARGINS,
+    PAGE_SPACING,
+    apply_card_bounds,
+    badge_style,
+    card_button_style,
+    card_meta_style,
+    card_style,
+    card_title_style,
+    page_title_style,
+    reflow_card_grid,
+    responsive_card_columns,
+)
 
 
 class ScanDevicesThread(QThread):
@@ -64,6 +82,8 @@ class DeviceManagerPage(QWidget):
         self.main_window = main_window
         self.device_manager = get_device_state_manager()
         self.scanned_devices = []
+        self._unit_cards: list[QFrame] = []
+        self._grid_cols = 2
         self.thread = None  # type: ignore
         self._health_thread: Optional[HealthCheckThread] = None
         self.init_ui()
@@ -98,15 +118,18 @@ class DeviceManagerPage(QWidget):
         a0.accept()  # type: ignore
     
     def init_ui(self):
-        self.setStyleSheet(f"background-color: {COLORS['bg']};")
+        self.setObjectName("deviceManagerPage")
+        self.setStyleSheet("QWidget#deviceManagerPage { background: transparent; }")
         layout = QVBoxLayout()
-        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setContentsMargins(*PAGE_MARGINS)
+        layout.setSpacing(PAGE_SPACING)
 
         # 标题栏
         title_layout = QHBoxLayout()
 
         page_title = QLabel("执行单元管理")
-        page_title.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {COLORS['text_primary']};")
+        page_title.setObjectName("pageTitle")
+        page_title.setStyleSheet(page_title_style())
         title_layout.addWidget(page_title)
 
         title_layout.addStretch()
@@ -115,47 +138,28 @@ class DeviceManagerPage(QWidget):
 
         # 操作按钮栏
         btn_bar = QHBoxLayout()
-        
+        btn_bar.setSpacing(8)
+
         self.btn_scan = QPushButton("扫描执行单元")
-        self.btn_scan.setFixedHeight(36)
+        self.btn_scan.setFixedHeight(32)
         self.btn_scan.setMinimumWidth(100)
-        self.btn_scan.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: {COLORS['accent']};
-                color: white;
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['accent']}; }}
-            QPushButton:disabled {{ background-color: {COLORS['border']}; }}
-        """)
+        self.btn_scan.setStyleSheet(card_button_style("primary"))
         self.btn_scan.clicked.connect(self.start_scan)
         btn_bar.addWidget(self.btn_scan)
-        
+
         self.btn_refresh = QPushButton("刷新状态")
-        self.btn_refresh.setFixedHeight(36)
-        self.btn_refresh.setMinimumWidth(100)
-        self.btn_refresh.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: {COLORS['card']};
-                color: {COLORS['text_primary']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['bg']}; }}
-        """)
+        self.btn_refresh.setFixedHeight(32)
+        self.btn_refresh.setMinimumWidth(92)
+        self.btn_refresh.setStyleSheet(card_button_style("secondary"))
         self.btn_refresh.clicked.connect(self.refresh_devices)
         btn_bar.addWidget(self.btn_refresh)
-        
+
         btn_bar.addStretch()
-        
+
         # 执行单元统计
         self.stats_label = QLabel("执行单元总数: 0 | 空闲: 0 | 忙碌: 0")
-        self.stats_label.setStyleSheet(f"font-size: 14px; color: {COLORS['text_secondary']};")
+        self.stats_label.setObjectName("cardMeta")
+        self.stats_label.setStyleSheet(card_meta_style())
         btn_bar.addWidget(self.stats_label)
 
         layout.addLayout(btn_bar)
@@ -165,14 +169,14 @@ class DeviceManagerPage(QWidget):
         self.progress_bar.setVisible(False)
         self.progress_bar.setStyleSheet(f"""
             QProgressBar {{
-                border: 2px solid {COLORS['border']};
+                border: 1px solid {COLORS['border']};
                 border-radius: 4px;
                 text-align: center;
                 height: 8px;
             }}
             QProgressBar::chunk {{
                 background-color: {COLORS['accent']};
-                border-radius: 2px;
+                border-radius: 3px;
             }}
         """)
         layout.addWidget(self.progress_bar)
@@ -180,26 +184,21 @@ class DeviceManagerPage(QWidget):
         # 滚动区域
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setStyleSheet(f"""
-            QScrollArea {{
-                background-color: transparent;
-                border: none;
-            }}
-        """)
+        self.scroll_area.setStyleSheet(
+            "QScrollArea { background-color: transparent; border: none; }"
+        )
 
         # 卡片容器
         self.cards_container = QWidget()
         self.cards_container.setObjectName("cardContainer")
-        self.cards_container.setStyleSheet(f"""
-            #cardContainer {{
-                background-color: transparent;
-            }}
-        """)
+        self.cards_container.setStyleSheet(
+            "QWidget#cardContainer { background-color: transparent; }"
+        )
 
         # 使用 Grid 布局，每行 2 列，从左上到右下排列
         self.cards_grid = QGridLayout()
-        self.cards_grid.setSpacing(8)
-        self.cards_grid.setContentsMargins(4, 4, 4, 4)
+        self.cards_grid.setSpacing(CARD_GRID_SPACING)
+        self.cards_grid.setContentsMargins(0, 0, 0, 0)
         # 设置列均匀分配
         self.cards_grid.setColumnStretch(0, 1)
         self.cards_grid.setColumnStretch(1, 1)
@@ -353,15 +352,48 @@ class DeviceManagerPage(QWidget):
         for index, device in enumerate(devices):
             status = getattr(device.status, "value", device.status)
             card = QFrame()
-            card.setStyleSheet(
-                f"QFrame {{ background: {t.card_bg}; border: 2px solid {t.card_border}; "
-                f"border-radius: 8px; }}"
-            )
+            card.setObjectName("deviceCard")
+            apply_card_bounds(card)
+            card.setStyleSheet(card_style("deviceCard"))
             layout = QVBoxLayout(card)
-            layout.addWidget(QLabel(device.ip))
-            layout.addWidget(QLabel(device.device_type or "Unknown Device"))
-            layout.addWidget(QLabel(str(status)))
+            layout.setContentsMargins(*CARD_PADDING)
+            layout.setSpacing(CARD_SPACING)
+            title = QLabel(device.ip)
+            title.setObjectName("cardTitle")
+            title.setStyleSheet(card_title_style())
+            meta = QLabel(device.device_type or "Unknown Device")
+            meta.setObjectName("cardMeta")
+            meta.setStyleSheet(card_meta_style())
+            badge = QLabel(str(status))
+            badge.setObjectName("cardBadge")
+            badge.setStyleSheet(badge_style("muted"))
+            layout.addWidget(title)
+            layout.addWidget(meta)
+            layout.addWidget(badge)
             self.cards_grid.addWidget(card, index // 2, index % 2)
+
+    def _available_grid_width(self) -> int:
+        scroll = getattr(self, "scroll_area", None)
+        if scroll is not None:
+            vw = scroll.viewport().width()
+            if vw > 0:
+                return vw
+        return max(0, self.width() - 40)
+
+    def _relayout_cards(self) -> None:
+        cards = getattr(self, "_unit_cards", None)
+        if cards is None or not hasattr(self, "cards_grid"):
+            return
+        self._grid_cols = reflow_card_grid(
+            self.cards_grid, cards, self._available_grid_width()
+        )
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "cards_grid") and getattr(self, "_unit_cards", None) is not None:
+            cols = responsive_card_columns(self._available_grid_width())
+            if cols != getattr(self, "_grid_cols", 2):
+                self._relayout_cards()
 
     def _refresh_devices_immediate(self):
         """立即刷新执行单元列表（读内存缓存，无磁盘 I/O）"""
@@ -384,14 +416,10 @@ class DeviceManagerPage(QWidget):
         busy_count = 0
         assigned_count = 0
 
-        # 创建执行单元卡片（每行2列，从左上到右下排列）
-        cols = 2  # 每行显示2个卡片
-        for index, device in enumerate(devices):
-            # 动态计算网格位置（每行2列，从左上到右下排列）
-            row = index // cols
-            col = index % cols
+        self._unit_cards = []
+        for device in devices:
             card = self._create_device_card(device)
-            self.cards_grid.addWidget(card, row, col)
+            self._unit_cards.append(card)
 
             # 统计
             if device.status == DeviceStatus.IDLE:
@@ -400,6 +428,10 @@ class DeviceManagerPage(QWidget):
                 busy_count += 1
             else:
                 assigned_count += 1
+
+        self._grid_cols = reflow_card_grid(
+            self.cards_grid, self._unit_cards, self._available_grid_width()
+        )
 
         # 更新统计标签
         self.stats_label.setText(
@@ -412,117 +444,75 @@ class DeviceManagerPage(QWidget):
 
         card = QFrame()
         card.setFrameStyle(QFrame.Shape.NoFrame)
-        card.setFixedHeight(120)
+        apply_card_bounds(card)
         object_name = "virtualUnitCard" if is_virtual else "deviceCard"
         card.setObjectName(object_name)
-
-        # 统一样式：虚拟单元与物理设备保持一致
-        card.setStyleSheet(f"""
-            #{object_name} {{
-                background-color: {COLORS['card']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 8px;
-            }}
-            #{object_name}:hover {{
-                border-color: {COLORS['accent']};
-                background-color: {COLORS['surface_alt']};
-            }}
-        """)
+        card.setStyleSheet(card_style(object_name))
 
         layout = QVBoxLayout()
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(6)
+        layout.setContentsMargins(*CARD_PADDING)
+        layout.setSpacing(CARD_SPACING)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        # 状态颜色
+        # 状态语义
         if device.status == DeviceStatus.IDLE:
-            status_color = COLORS['success']
+            status_tone = "success"
             status_text = "空闲"
         elif device.status == DeviceStatus.BUSY:
-            status_color = COLORS['warning']
+            status_tone = "warning"
             status_text = "忙碌"
         else:
-            status_color = COLORS['accent']
+            status_tone = "accent"
             status_text = "已分配"
 
-        # 标题行（标识 + 虚拟标签 + 状态）
+        # 第一行：标识 + 状态徽章
         title_layout = QHBoxLayout()
         title_layout.setContentsMargins(0, 0, 0, 0)
+        title_layout.setSpacing(8)
 
-        ip_label = QLabel(device.ip)
-        ip_label.setStyleSheet(f"font-size: 16px; font-weight: 600; color: {COLORS['text_primary']};")
-        title_layout.addWidget(ip_label)
-
-        title_layout.addStretch()
+        ip_label = ElidedLabel(device.ip)
+        ip_label.setObjectName("cardTitle")
+        ip_label.setStyleSheet(card_title_style())
+        title_layout.addWidget(ip_label, 1)
 
         status_badge = QLabel(status_text)
-        status_badge.setStyleSheet(f"""
-            font-size: 12px;
-            color: {COLORS['text_secondary']};
-            background-color: {COLORS['bg']};
-            padding: 2px 8px;
-            border-radius: 4px;
-        """)
+        status_badge.setObjectName("cardBadge")
+        status_badge.setStyleSheet(badge_style(status_tone))
         title_layout.addWidget(status_badge)
 
         layout.addLayout(title_layout)
 
-        # 单元类型
-        type_label = QLabel(device.device_type)
-        type_label.setStyleSheet(f"font-size: 13px; color: {COLORS['text_secondary']};")
-        layout.addWidget(type_label)
-
-        # 分配任务
+        # 第二行：单元类型 + 分配任务（单行元信息，与任务/算法卡一致）
+        meta_parts = [device.device_type or "Unknown Device"]
         if device.assigned_session_id:
-            task_label = QLabel(f"任务: {device.assigned_session_id}")
-            task_label.setStyleSheet(f"font-size: 13px; color: {COLORS['text_secondary']};")
-            layout.addWidget(task_label)
+            meta_parts.append(f"任务: {device.assigned_session_id}")
+        meta_label = ElidedLabel(" · ".join(meta_parts))
+        meta_label.setObjectName("cardMeta")
+        meta_label.setStyleSheet(card_meta_style())
+        layout.addWidget(meta_label)
 
+        layout.addStretch()
 
-        # 操作按钮栏
+        # 第三行：操作按钮栏
         btn_layout = QHBoxLayout()
-        btn_layout.setContentsMargins(0, 4, 0, 0)
+        btn_layout.setContentsMargins(0, 0, 0, 0)
         btn_layout.setSpacing(8)
 
-        # 空闲或已分配的执行单元可以切换任务
         if device.status == DeviceStatus.IDLE or device.status == DeviceStatus.ASSIGNED:
             btn_switch = QPushButton("切换任务")
             btn_switch.setFixedHeight(30)
-            btn_switch.setMinimumWidth(70)
-            btn_switch.setStyleSheet(f"""
-                QPushButton {{
-                    font-size: 12px;
-                    font-weight: 500;
-                    padding: 4px 12px;
-                    background-color: {COLORS['card']};
-                    color: {COLORS['text_primary']};
-                    border: 2px solid {COLORS['border']};
-                    border-radius: 6px;
-                }}
-                QPushButton:hover {{ background-color: {COLORS['bg']}; border-color: {COLORS['accent']}; }}
-            """)
+            btn_switch.setMinimumWidth(76)
+            btn_switch.setStyleSheet(card_button_style("secondary"))
             btn_switch.clicked.connect(
                 lambda checked, ip=device.ip: self.switch_task_for_device(ip)
             )
             btn_layout.addWidget(btn_switch)
 
-        # 已分配但不是忙碌状态的执行单元可以取消分配
         if device.assigned_session_id and device.status != DeviceStatus.BUSY:
             btn_unassign = QPushButton("取消分配")
             btn_unassign.setFixedHeight(30)
-            btn_unassign.setMinimumWidth(70)
-            btn_unassign.setStyleSheet(f"""
-                QPushButton {{
-                    font-size: 12px;
-                    font-weight: 500;
-                    padding: 4px 12px;
-                    background-color: {COLORS['card']};
-                    color: {COLORS['text_primary']};
-                    border: 2px solid {COLORS['border']};
-                    border-radius: 6px;
-                }}
-                QPushButton:hover {{ background-color: {COLORS['bg']}; border-color: {COLORS['accent']}; }}
-            """)
+            btn_unassign.setMinimumWidth(76)
+            btn_unassign.setStyleSheet(card_button_style("secondary"))
             btn_unassign.clicked.connect(
                 lambda checked, ip=device.ip: self.unassign_device(ip)
             )
@@ -530,7 +520,6 @@ class DeviceManagerPage(QWidget):
 
         btn_layout.addStretch()
         layout.addLayout(btn_layout)
-        layout.addStretch()
 
         card.setLayout(layout)
         return card

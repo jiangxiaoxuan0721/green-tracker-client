@@ -1,9 +1,19 @@
 import pytest
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QSize, Qt
+from PyQt6.QtGui import QMouseEvent
 
 import ui.main_window as main_window_mod
 from ui.collection_monitor import CollectionMonitorPage
-from ui.main_window import MainWindow, NAV_ITEMS
+from ui.main_window import (
+    DEFAULT_WINDOW_HEIGHT,
+    DEFAULT_WINDOW_WIDTH,
+    MIN_WINDOW_HEIGHT,
+    MIN_WINDOW_WIDTH,
+    MainWindow,
+    NAV_ITEMS,
+)
 from ui.model_panel import ModelPanel
+from ui.window_effects import apply_window_backdrop
 
 
 @pytest.fixture(autouse=True)
@@ -24,6 +34,7 @@ def test_shell_has_six_navigation_buttons(qapp):
     assert [key for key, _label in NAV_ITEMS] == [
         "tasks", "units", "algorithms", "upload", "mqtt", "config"
     ]
+    window.close()
 
 
 def test_show_page_activates_stack_and_calls_enter(qapp, monkeypatch):
@@ -33,3 +44,135 @@ def test_show_page_activates_stack_and_calls_enter(qapp, monkeypatch):
     window.show_page("algorithms")
     assert window.stack.currentWidget() is window.nav_pages["algorithms"]
     assert entered == ["algorithms"]
+    assert window.title_bar.page_label.text() == "算法"
+    window.close()
+
+
+def test_titlebar_double_click_toggles_maximize_and_restore(qapp):
+    window = MainWindow()
+    assert bool(window.windowFlags() & Qt.WindowType.FramelessWindowHint)
+    assert not window.isMaximized()
+    assert window.title_bar.max_button.toolTip() == "最大化"
+
+    dbl = QMouseEvent(
+        QEvent.Type.MouseButtonDblClick,
+        QPointF(120, 18),
+        QPointF(120, 18),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    window.title_bar.mouseDoubleClickEvent(dbl)
+    assert window.isMaximized()
+    assert window.title_bar.max_button.toolTip() == "向下还原"
+
+    window.title_bar.mouseDoubleClickEvent(dbl)
+    assert not window.isMaximized()
+    assert window.title_bar.max_button.toolTip() == "最大化"
+    window.close()
+
+
+def test_status_bar_pills_navigation_mqtt_and_notice(qapp):
+    window = MainWindow()
+    assert set(window._status_labels.keys()) == {
+        "models", "tasks", "units", "memory", "mqtt", "clock"
+    }
+    assert "未连接" in window._status_labels["mqtt"].text()
+
+    window._on_mqtt_connected("broker:1883")
+    assert "已连接" in window._status_labels["mqtt"].text()
+
+    window._on_mqtt_disconnected("closed")
+    assert "未连接" in window._status_labels["mqtt"].text()
+
+    window.set_status_notice("配置已热加载")
+    assert not window._notice_label.isHidden()
+    assert "配置已热加载" in window._notice_label.text()
+
+    # 点击状态栏项可直达对应页面
+    window._status_labels["models"].clicked.emit()
+    assert window.stack.currentWidget() is window.nav_pages["algorithms"]
+    window.close()
+
+
+def test_edge_resize_hit_test_and_headless_backdrop_safety(qapp):
+    window = MainWindow()
+    window.resize(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
+    w, h = window.width(), window.height()
+    assert window._hit_test_edges(QPoint(2, 2)) == (Qt.Edge.LeftEdge | Qt.Edge.TopEdge)
+    assert window._hit_test_edges(QPoint(w - 2, h - 2)) == (Qt.Edge.RightEdge | Qt.Edge.BottomEdge)
+    assert window._hit_test_edges(QPoint(w // 2, h // 2)) == Qt.Edge(0)
+    # offscreen 下调用毛玻璃辅助应安全降级，不抛异常
+    assert apply_window_backdrop(window, dark=True) is False
+    window.close()
+
+
+def test_main_window_enforces_minimum_size(qapp):
+    window = MainWindow()
+    window.show()
+    try:
+        qapp.processEvents()
+        assert window.minimumWidth() == MIN_WINDOW_WIDTH
+        assert window.minimumHeight() == MIN_WINDOW_HEIGHT
+        assert window.window_frame.minimumWidth() == MIN_WINDOW_WIDTH
+        assert window.window_frame.minimumHeight() == MIN_WINDOW_HEIGHT
+        assert window.windowHandle().minimumSize() == QSize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
+        assert window.status_bar.isSizeGripEnabled() is False
+
+        window.resize(400, 300)
+        qapp.processEvents()
+        assert window.width() >= MIN_WINDOW_WIDTH
+        assert window.height() >= MIN_WINDOW_HEIGHT
+
+        # 模拟右下角拖拽向内缩小：必须被钳制在最小尺寸
+        window.resize(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
+        qapp.processEvents()
+        w, h = window.width(), window.height()
+        press = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            QPointF(w - 2, h - 2),
+            QPointF(w - 2, h - 2),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        window.mousePressEvent(press)
+        assert window._resizing is True
+
+        shrink = QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(200, 150),
+            QPointF(200, 150),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        window.mouseMoveEvent(shrink)
+        assert window.width() == MIN_WINDOW_WIDTH
+        assert window.height() == MIN_WINDOW_HEIGHT
+
+        # 模拟向外拖拽放大：应正常放大
+        grow = QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(1250, 800),
+            QPointF(1250, 800),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        window.mouseMoveEvent(grow)
+        assert window.width() >= 1250
+        assert window.height() >= 800
+
+        release = QMouseEvent(
+            QEvent.Type.MouseButtonRelease,
+            QPointF(1250, 800),
+            QPointF(1250, 800),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        window.mouseReleaseEvent(release)
+        assert window._resizing is False
+    finally:
+        window.close()

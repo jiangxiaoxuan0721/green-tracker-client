@@ -58,7 +58,8 @@ class DeviceAssignPage(QWidget):
         a0.accept() # type: ignore
     
     def init_ui(self):
-        self.setStyleSheet(f"background-color: {COLORS['bg']};")
+        self.setObjectName("deviceAssignPage")
+        self.setStyleSheet("QWidget#deviceAssignPage { background: transparent; }")
         layout = QVBoxLayout()
         layout.setContentsMargins(20, 20, 20, 20)
 

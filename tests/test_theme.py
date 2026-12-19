@@ -48,3 +48,13 @@ def test_qss_contains_theme_colors():
     style = theme_mod.qss()
     assert theme_mod.THEMES["dark_sidebar"].bg in style
     assert "QPushButton" in style
+
+
+def test_qss_keeps_labels_transparent_and_tooltips_high_contrast():
+    for name, theme in theme_mod.THEMES.items():
+        theme_mod.ThemeManager.instance().set(name)
+        style = theme_mod.qss()
+        assert "QLabel {\n    background: transparent;\n}" in style
+        assert f"background-color: {theme.surface};" in style
+        assert f"color: {theme.text};" in style
+        assert "QToolTip" in style

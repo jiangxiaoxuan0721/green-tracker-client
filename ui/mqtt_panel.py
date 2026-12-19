@@ -32,13 +32,19 @@ from mqtt.manager import MQTTService
 # 样式常量
 # ============================================================
 
-from ui.theme import LEGACY_COLORS as C
+from ui.theme import ElidedLabel, LEGACY_COLORS as C
 
 def _panel_style() -> str:
     """根据当前主题 token 生成面板样式（主题切换后重新生成，避免颜色被固化）。"""
     return f"""
-        QWidget#MqttPanel {{ background-color: {C['bg']}; }}
+        QWidget#MqttPanel {{ background: transparent; }}
         QLabel {{ color: {C['text']}; font-size: 13px; }}
+        QToolTip {{
+            background-color: {C['card']};
+            color: {C['text']};
+            border: 1px solid {C['accent']};
+            padding: 6px 10px;
+        }}
         QLabel#pageTitle {{
             color: {C['text']};
             font-size: 20px;
@@ -46,7 +52,7 @@ def _panel_style() -> str:
         }}
         QLabel#cardTitle {{
             color: {C['text']};
-            font-size: 14px;
+            font-size: 15px;
             font-weight: 600;
         }}
         QLabel#fieldLabel {{
@@ -66,8 +72,8 @@ def _panel_style() -> str:
             margin-top: 4px;
         }}
         QFrame#mqttCard {{
-            background-color: {C['card']};
-            border: 1px solid {C['border']};
+            background-color: {C['glass_card']};
+            border: 1px solid {C['glass_border']};
             border-radius: 10px;
         }}
         QPushButton {{
@@ -478,6 +484,7 @@ class MqttPanel(QWidget):
 
         # 左侧：设备信息 + 已注册命令 + 消息日志，用 Tab 收纳降低拥挤感
         left_panel = QWidget()
+        left_panel.setMinimumWidth(380)
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(0)
@@ -505,12 +512,11 @@ class MqttPanel(QWidget):
             row.setSpacing(12)
             name_lbl = QLabel(f"{label_text}:")
             name_lbl.setObjectName("fieldLabel")
-            val_lbl = QLabel("--")
+            val_lbl = ElidedLabel("--")
             val_lbl.setObjectName("infoValue")
             val_lbl.setTextFormat(Qt.TextFormat.PlainText)
-            val_lbl.setSizePolicy(
-                val_lbl.sizePolicy().Policy.Expanding,
-                val_lbl.sizePolicy().Policy.Preferred
+            val_lbl.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
             )
             row.addWidget(name_lbl)
             row.addWidget(val_lbl, 1)
@@ -562,6 +568,7 @@ class MqttPanel(QWidget):
 
         # 右侧：手动命令发送
         right_card, send_layout = self._build_card()
+        right_card.setMinimumWidth(360)
         send_title = QLabel("命令调试")
         send_title.setObjectName("cardTitle")
         send_layout.addWidget(send_title)
@@ -635,6 +642,8 @@ class MqttPanel(QWidget):
         send_layout.addWidget(self.result_view, 1)
 
         splitter.addWidget(right_card)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 1)
 
         # 左右初始宽度比例
         splitter.setSizes([540, 580])
@@ -982,16 +991,9 @@ class MqttPanel(QWidget):
                 self.status_badge.update_status(False)
                 self._update_toggle_button()
 
-    def _set_info(self, key: str, text: str, max_chars: int = 35):
-        """设置信息标签文本：超出长度省略号截断，悬浮显示完整内容。"""
+    def _set_info(self, key: str, text: str, max_chars: int | None = None):
+        """设置信息标签文本：交由 ElidedLabel 按实际像素宽度动态省略。"""
         label = self.info_labels.get(key)
         if not label:
             return
-        full_text = str(text)
-        if len(full_text) > max_chars:
-            display = full_text[:max_chars] + "…"
-            label.setToolTip(full_text)
-        else:
-            display = full_text
-            label.setToolTip("")
-        label.setText(display)
+        label.setText(str(text))

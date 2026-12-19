@@ -15,7 +15,26 @@ from device import get_task_manager
 
 
 # 设计系统
-from ui.theme import LEGACY_COLORS as COLORS
+from ui.theme import (
+    CARD_GRID_SPACING,
+    CARD_HEIGHT,
+    CARD_PADDING,
+    CARD_SPACING,
+    ElidedLabel,
+    LEGACY_COLORS as COLORS,
+    PAGE_MARGINS,
+    PAGE_SPACING,
+    apply_card_bounds,
+    badge_style,
+    card_button_style,
+    card_meta_style,
+    card_style,
+    card_title_style,
+    page_title_style,
+    reflow_card_grid,
+    responsive_card_columns,
+    tokens,
+)
 
 
 class FetchCloudTasksThread(QThread):
@@ -47,108 +66,74 @@ class TaskCard(QFrame):
         self.init_ui()
 
     def init_ui(self):
-        # 使用卡片边框样式，紧凑型
+        t = tokens()
         self.setFrameStyle(QFrame.Shape.NoFrame)
         self.setObjectName("taskCard")
-        self.setFixedHeight(100)  # 固定卡片高度
-        self.setStyleSheet(f"""
-            #taskCard {{
-                background-color: {COLORS['card']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 8px;
-            }}
-            #taskCard:hover {{
-                border-color: {COLORS['accent']};
-            }}
-        """)
+        apply_card_bounds(self)
+        self.setStyleSheet(card_style("taskCard"))
 
-        # 极紧凑的内边距
         layout = QVBoxLayout()
-        layout.setContentsMargins(12, 8, 12, 8)
-        layout.setSpacing(4)
-        layout.setAlignment(Qt.AlignmentFlag.AlignTop)  # 顶部对齐，不居中
+        layout.setContentsMargins(*CARD_PADDING)
+        layout.setSpacing(CARD_SPACING)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        # 第一行：任务名称
-        name_label = QLabel(self.session_name)
-        name_label.setStyleSheet(f"font-size: 15px; font-weight: 600; color: {COLORS['text_primary']};")
-        layout.addWidget(name_label)
+        # 第一行：任务名称 + 状态徽章
+        title_layout = QHBoxLayout()
+        title_layout.setContentsMargins(0, 0, 0, 0)
+        title_layout.setSpacing(8)
 
-        # 第二行：状态 + 数据计数
-        info_layout = QHBoxLayout()
-        info_layout.setSpacing(0)
+        name_label = ElidedLabel(self.session_name)
+        name_label.setObjectName("cardTitle")
+        name_label.setStyleSheet(card_title_style())
+        title_layout.addWidget(name_label, 1)
 
-        # 状态标签
         self.status_label = QLabel("已停止")
-        self.status_label.setStyleSheet(f"""
-            font-size: 12px;
-            color: {COLORS['text_secondary']};
-            background-color: {COLORS['bg']};
-            padding: 2px 8px;
-            border-radius: 4px;
-        """)
-        info_layout.addWidget(self.status_label)
+        self.status_label.setObjectName("cardBadge")
+        self.status_label.setStyleSheet(badge_style("muted"))
+        title_layout.addWidget(self.status_label)
+        layout.addLayout(title_layout)
 
-        # 数据计数 - 大数字显示
+        # 第二行：Session ID + 数据计数
+        info_layout = QHBoxLayout()
+        info_layout.setContentsMargins(0, 0, 0, 0)
+        info_layout.setSpacing(8)
+
+        id_label = ElidedLabel(f"ID: {self.session_id}")
+        id_label.setObjectName("cardMeta")
+        id_label.setStyleSheet(card_meta_style())
+        info_layout.addWidget(id_label, 1)
+
         self.count_label = QLabel("0")
-        self.count_label.setStyleSheet(f"""
-            font-size: 18px;
-            font-weight: 700;
-            color: {COLORS['accent']};
-        """)
+        self.count_label.setObjectName("taskCount")
+        self.count_label.setStyleSheet(
+            f"QLabel#taskCount {{ font-size: 13px; font-weight: 700; "
+            f"color: {t.accent}; background: transparent; border: none; }}"
+        )
         info_layout.addWidget(self.count_label)
-
-        info_layout.addStretch()
         layout.addLayout(info_layout)
 
-        # 第三行：ID + 按钮
+        layout.addStretch()
+
+        # 第三行：操作按钮
         bottom_layout = QHBoxLayout()
-        bottom_layout.setSpacing(0)
+        bottom_layout.setContentsMargins(0, 0, 0, 0)
+        bottom_layout.setSpacing(8)
 
-        # Session ID
-        id_label = QLabel(f"ID: {self.session_id[:12]}...")
-        id_label.setStyleSheet(f"font-size: 11px; color: {COLORS['text_secondary']};")
-        bottom_layout.addWidget(id_label)
-
-        bottom_layout.addStretch()
-
-        # 设备分配按钮
         self.btn_assign = QPushButton("分配单元")
         self.btn_assign.setFixedHeight(30)
-        self.btn_assign.setMinimumWidth(70)
-        self.btn_assign.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 12px;
-                font-weight: 500;
-                padding: 4px 12px;
-                background-color: {COLORS['card']};
-                color: {COLORS['text_primary']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 6px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['bg']}; border-color: {COLORS['accent']}; }}
-        """)
+        self.btn_assign.setMinimumWidth(76)
+        self.btn_assign.setStyleSheet(card_button_style("secondary"))
         self.btn_assign.clicked.connect(self.on_assign_device)
         bottom_layout.addWidget(self.btn_assign)
 
-        # 开始/停止按钮
         self.btn_toggle = QPushButton("开始")
         self.btn_toggle.setFixedHeight(30)
-        self.btn_toggle.setMinimumWidth(60)
-        self.btn_toggle.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 13px;
-                font-weight: 500;
-                padding: 4px 16px;
-                background-color: {COLORS['success']};
-                color: white;
-                border: 2px solid {COLORS['border']};
-                border-radius: 6px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['hover_success']}; border-color: {COLORS['success']}; }}
-        """)
+        self.btn_toggle.setMinimumWidth(72)
+        self.btn_toggle.setStyleSheet(card_button_style("success"))
         self.btn_toggle.clicked.connect(self.toggle)
         bottom_layout.addWidget(self.btn_toggle)
 
+        bottom_layout.addStretch()
         layout.addLayout(bottom_layout)
         self.setLayout(layout)
 
@@ -175,28 +160,10 @@ class TaskCard(QFrame):
 
         self.btn_toggle.setText("停止")
         self.btn_toggle.setFixedHeight(30)
-        self.btn_toggle.setMinimumWidth(80)
-        self.btn_toggle.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 13px;
-                font-weight: 500;
-                padding: 4px 16px;
-                background-color: {COLORS['danger']};
-                color: white;
-                border: 2px solid {COLORS['border']};
-                border-radius: 6px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['hover_danger']}; border-color: {COLORS['danger']}; }}
-        """)
+        self.btn_toggle.setMinimumWidth(72)
+        self.btn_toggle.setStyleSheet(card_button_style("danger"))
         self.status_label.setText("采集中")
-        self.status_label.setStyleSheet(f"""
-            font-size: 12px;
-            color: white;
-            background-color: {COLORS['success']};
-            padding: 2px 8px;
-            border-radius: 4px;
-            font-weight: 500;
-        """)
+        self.status_label.setStyleSheet(badge_style("success"))
 
         # 创建目录
         os.makedirs(self.data_dir, exist_ok=True)
@@ -220,27 +187,10 @@ class TaskCard(QFrame):
 
         self.btn_toggle.setText("开始")
         self.btn_toggle.setFixedHeight(30)
-        self.btn_toggle.setMinimumWidth(80)
-        self.btn_toggle.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 13px;
-                font-weight: 500;
-                padding: 4px 16px;
-                background-color: {COLORS['success']};
-                color: white;
-                border: 2px solid {COLORS['border']};
-                border-radius: 6px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['hover_success']}; border-color: {COLORS['success']}; }}
-        """)
+        self.btn_toggle.setMinimumWidth(72)
+        self.btn_toggle.setStyleSheet(card_button_style("success"))
         self.status_label.setText("已停止")
-        self.status_label.setStyleSheet(f"""
-            font-size: 12px;
-            color: {COLORS['text_secondary']};
-            background-color: {COLORS['bg']};
-            padding: 2px 8px;
-            border-radius: 4px;
-        """)
+        self.status_label.setStyleSheet(badge_style("muted"))
 
         if self.thread:
             self.thread.join(timeout=2) # type: ignore
@@ -283,19 +233,23 @@ class CollectionMonitorPage(QWidget):
         self.init_ui()
 
     def init_ui(self):
-        self.setStyleSheet(f"background-color: {COLORS['bg']};")
+        self.setObjectName("collectionMonitorPage")
+        self.setStyleSheet("QWidget#collectionMonitorPage { background: transparent; }")
         layout = QVBoxLayout()
-        layout.setContentsMargins(12, 8, 12, 8)
-        layout.setSpacing(0)
+        layout.setContentsMargins(*PAGE_MARGINS)
+        layout.setSpacing(PAGE_SPACING)
 
         # 标题栏
         title_layout = QHBoxLayout()
         title = QLabel("任务管理")
-        title.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {COLORS['text_primary']};")
+        title.setObjectName("pageTitle")
+        title.setStyleSheet(page_title_style())
         title_layout.addWidget(title)
 
         title_layout.addStretch()
         self.btn_fetch_cloud = QPushButton("获取云端任务")
+        self.btn_fetch_cloud.setFixedHeight(32)
+        self.btn_fetch_cloud.setStyleSheet(card_button_style("primary"))
         self.btn_fetch_cloud.clicked.connect(self.fetch_cloud_tasks)
         title_layout.addWidget(self.btn_fetch_cloud)
 
@@ -303,32 +257,28 @@ class CollectionMonitorPage(QWidget):
 
         # 说明
         info_label = QLabel("点击「开始」按钮启动采集")
-        info_label.setStyleSheet(f"font-size: 11px; color: {COLORS['text_secondary']}; margin-bottom: 6px;")
+        info_label.setObjectName("cardMeta")
+        info_label.setStyleSheet(card_meta_style())
         layout.addWidget(info_label)
 
         # 滚动区域 - 紧凑的 Grid 布局
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setStyleSheet(f"""
-            QScrollArea {{
-                background-color: transparent;
-                border: none;
-            }}
-        """)
+        scroll.setStyleSheet(
+            "QScrollArea { background-color: transparent; border: none; }"
+        )
 
         # 父容器 - 卡片区域背景
         self.card_container = QWidget()
         self.card_container.setObjectName("cardContainer")
-        self.card_container.setStyleSheet(f"""
-            #cardContainer {{
-                background-color: transparent;
-            }}
-        """)
+        self.card_container.setStyleSheet(
+            "QWidget#cardContainer { background-color: transparent; }"
+        )
 
         # 使用 Grid 布局，每行 2 列，从左上到右下排列
         self.card_layout = QGridLayout()
-        self.card_layout.setSpacing(8)
-        self.card_layout.setContentsMargins(4, 4, 4, 4)
+        self.card_layout.setSpacing(CARD_GRID_SPACING)
+        self.card_layout.setContentsMargins(0, 0, 0, 0)
         # 设置列均匀分配
         self.card_layout.setColumnStretch(0, 1)
         self.card_layout.setColumnStretch(1, 1)
@@ -346,9 +296,37 @@ class CollectionMonitorPage(QWidget):
         self.card_container.setLayout(self.card_layout)
         scroll.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         scroll.setWidget(self.card_container)
+        self._scroll = scroll
+        self._grid_cols = 2
         layout.addWidget(scroll)
 
         self.setLayout(layout)
+
+    def _available_grid_width(self) -> int:
+        scroll = getattr(self, "_scroll", None)
+        if scroll is not None:
+            vw = scroll.viewport().width()
+            if vw > 0:
+                return vw
+        return max(0, self.width() - 40)
+
+    def _relayout_cards(self) -> None:
+        cards = list(self.task_cards.values())
+        self._grid_cols = reflow_card_grid(
+            self.card_layout, cards, self._available_grid_width()
+        )
+        if not cards:
+            self.card_layout.removeWidget(self.empty_label)
+            self.card_layout.addWidget(
+                self.empty_label, 0, 0, 1, self._grid_cols, Qt.AlignmentFlag.AlignCenter
+            )
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "card_layout"):
+            cols = responsive_card_columns(self._available_grid_width())
+            if cols != getattr(self, "_grid_cols", 2):
+                self._relayout_cards()
 
     def stop_all(self):
         for card in self.task_cards.values():
@@ -410,14 +388,9 @@ class CollectionMonitorPage(QWidget):
         card.status_changed.connect(self.on_task_status_changed)
         card.assign_device.connect(self.on_assign_device)
 
-        # 动态计算网格位置（每行2列，从左上到右下排列）
-        cols = 2  # 每行显示2个卡片
-        row = len(self.task_cards) // cols
-        col = len(self.task_cards) % cols
-        self.card_layout.addWidget(card, row, col)
-
         self.task_cards[session_id] = card
         self.empty_label.hide()
+        self._relayout_cards()
 
     def on_assign_device(self, session_id: str, session_name: str):
         """处理设备分配点击"""
@@ -433,6 +406,7 @@ class CollectionMonitorPage(QWidget):
             del self.task_cards[session_id]
         if not self.task_cards:
             self.empty_label.show()
+        self._relayout_cards()
 
     def on_task_status_changed(self, session_id: str, is_running: bool):
         """任务状态变化回调"""

@@ -53,9 +53,10 @@ if __name__ == "__main__":
     _apply_light_theme(app)
 
     font = QFont()
-    font.setPointSize(12)
+    font.setPointSizeF(10.0 if sys.platform == "win32" else 10.5)
     app.setFont(font)
 
     window = MainWindow()
+    window.show_page("tasks")
     window.show()
     sys.exit(app.exec())

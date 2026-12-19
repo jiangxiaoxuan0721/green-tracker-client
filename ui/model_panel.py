@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QToolButton, QVBoxLayout, QWidget,
 )
 
+import config
 from inference import get_engine
 from inference.downloader import (
     DownloadProgress, download_package, installed_models, remove_installed_model,
@@ -21,7 +22,25 @@ from inference.downloader import (
 from inference.manifest import deployed_model, fetch_edge_algorithms, fetch_manifest, load_cached_manifest, select_model
 from inference.metrics import rss_snapshot
 from storage import paths
-from ui.theme import tokens
+from ui.theme import (
+    CARD_GRID_SPACING,
+    CARD_HEIGHT,
+    CARD_PADDING,
+    CARD_SPACING,
+    ElidedLabel,
+    PAGE_MARGINS,
+    PAGE_SPACING,
+    apply_card_bounds,
+    badge_style,
+    card_button_style,
+    card_meta_style,
+    card_style,
+    card_title_style,
+    page_title_style,
+    reflow_card_grid,
+    responsive_card_columns,
+    tokens,
+)
 
 
 def _model_selector_style() -> str:
@@ -128,31 +147,42 @@ class ModelPanel(QWidget):
         self.download_queue: list[dict] = []
         self._auto_refreshed = False
         self.cards: dict[tuple[str, str], QFrame] = {}
-        self.setStyleSheet(_model_selector_style())
+        self.setObjectName("modelPanel")
+        self.setStyleSheet(
+            "QWidget#modelPanel { background: transparent; }\n" + _model_selector_style()
+        )
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(16)
+        layout.setContentsMargins(*PAGE_MARGINS)
+        layout.setSpacing(PAGE_SPACING)
 
         # 顶部工具条：标题 + 算法 ID + 刷新清单 + 云端下载
         t = tokens()
         toolbar = QHBoxLayout()
         toolbar.setSpacing(12)
         title = QLabel("算法中心")
-        title.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {t.text};")
+        title.setObjectName("pageTitle")
+        title.setStyleSheet(page_title_style())
         toolbar.addWidget(title)
         toolbar.addStretch()
         algorithm_label = QLabel("算法 ID")
-        algorithm_label.setStyleSheet(f"color: {t.text_muted};")
+        algorithm_label.setObjectName("cardMeta")
+        algorithm_label.setStyleSheet(card_meta_style())
         toolbar.addWidget(algorithm_label)
-        self.algorithm_id = QLineEdit(self.manifest.get("algorithm_id", ""))
+        self.algorithm_id = QLineEdit(
+            self.manifest.get("algorithm_id", "") or config.edge_algorithm_id()
+        )
         self.algorithm_id.setFixedWidth(200)
         toolbar.addWidget(self.algorithm_id)
         self.refresh_button = QPushButton("刷新清单")
+        self.refresh_button.setFixedHeight(32)
+        self.refresh_button.setStyleSheet(card_button_style("secondary"))
         self.refresh_button.clicked.connect(self.refresh_manifest)
         self.algorithm_id.returnPressed.connect(self.refresh_manifest)
         toolbar.addWidget(self.refresh_button)
         self.cloud_button = QPushButton("云端下载")
+        self.cloud_button.setFixedHeight(32)
+        self.cloud_button.setStyleSheet(card_button_style("primary"))
         self.cloud_button.clicked.connect(self._open_cloud_dialog)
         toolbar.addWidget(self.cloud_button)
         layout.addLayout(toolbar)
@@ -173,6 +203,8 @@ class ModelPanel(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         holder = QWidget()
+        holder.setObjectName("modelCardsHolder")
+        holder.setStyleSheet("QWidget#modelCardsHolder { background: transparent; }")
         self.cards_grid = QGridLayout(holder)
         self.cards_grid.setContentsMargins(0, 0, 0, 0)
         self.cards_grid.setHorizontalSpacing(12)
@@ -181,6 +213,8 @@ class ModelPanel(QWidget):
         self.cards_grid.setColumnStretch(0, 1)
         self.cards_grid.setColumnStretch(1, 1)
         scroll.setWidget(holder)
+        self._scroll = scroll
+        self._grid_cols = 2
         layout.addWidget(scroll, 1)
 
         self._build_empty_state()
@@ -196,6 +230,8 @@ class ModelPanel(QWidget):
 
         # 底部紧凑下载状态条：状态 + 细进度条 + 详情入口
         self.download_panel = QWidget()
+        self.download_panel.setObjectName("modelDownloadPanel")
+        self.download_panel.setStyleSheet("QWidget#modelDownloadPanel { background: transparent; }")
         download_layout = QVBoxLayout(self.download_panel)
         download_layout.setContentsMargins(0, 0, 0, 0)
         download_layout.setSpacing(6)
@@ -251,6 +287,8 @@ class ModelPanel(QWidget):
     def _build_empty_state(self):
         t = tokens()
         self.empty_state = QWidget()
+        self.empty_state.setObjectName("modelEmptyState")
+        self.empty_state.setStyleSheet("QWidget#modelEmptyState { background: transparent; }")
         empty_layout = QVBoxLayout(self.empty_state)
         empty_layout.setSpacing(8)
         empty_layout.addStretch()
@@ -337,6 +375,10 @@ class ModelPanel(QWidget):
         return self.worker is not None
 
     def on_enter(self):
+        if not self.algorithm_id.text().strip():
+            configured = config.edge_algorithm_id()
+            if configured:
+                self.algorithm_id.setText(configured)
         if self.AUTO_REFRESH and not self._auto_refreshed:
             self._auto_refreshed = True
             if not self.busy:
@@ -344,6 +386,30 @@ class ModelPanel(QWidget):
             if self.algorithm_id.text().strip() and not self.manifest:
                 self.refresh_manifest()
         self._populate()
+
+    def _available_grid_width(self) -> int:
+        scroll = getattr(self, "_scroll", None)
+        if scroll is not None:
+            vw = scroll.viewport().width()
+            if vw > 0:
+                return vw
+        return max(0, self.width() - 40)
+
+    def _relayout_cards(self) -> None:
+        cards = list(self.cards.values())
+        self._grid_cols = reflow_card_grid(
+            self.cards_grid, cards, self._available_grid_width()
+        )
+        if not cards:
+            self.cards_grid.removeWidget(self.empty_state)
+            self.cards_grid.addWidget(self.empty_state, 0, 0, 1, self._grid_cols)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "cards_grid"):
+            cols = responsive_card_columns(self._available_grid_width())
+            if cols != getattr(self, "_grid_cols", 2):
+                self._relayout_cards()
 
     def _refresh_cards(self):
         t = tokens()
@@ -359,39 +425,40 @@ class ModelPanel(QWidget):
         entries = sorted(self.local.items(), key=lambda item: (item[0][0], item[0][1]))
         self.empty_state.setVisible(not entries)
         if not entries:
-            grid.addWidget(self.empty_state, 0, 0, 1, 2)
+            cols = responsive_card_columns(self._available_grid_width())
+            self._grid_cols = cols
+            for col in range(max(grid.columnCount(), cols)):
+                grid.setColumnStretch(col, 1 if col < cols else 0)
+            grid.addWidget(self.empty_state, 0, 0, 1, cols)
             return
-        for index, (key, entry) in enumerate(entries):
+        for key, entry in entries:
             card = self._create_model_card(key, entry, key in loaded, t)
             self.cards[key] = card
-            grid.addWidget(card, index // 2, index % 2)
+        self._grid_cols = reflow_card_grid(
+            grid, list(self.cards.values()), self._available_grid_width()
+        )
 
     def _create_model_card(self, key, entry, is_loaded, t):
         card = QFrame()
         card.setFrameStyle(QFrame.Shape.NoFrame)
-        card.setFixedHeight(150)
+        apply_card_bounds(card)
         card.setObjectName("modelCard")
-        card.setStyleSheet(
-            f"#modelCard {{ background: {t.card_bg}; border: 2px solid {t.card_border}; "
-            f"border-radius: 8px; }}"
-            f"#modelCard:hover {{ border-color: {t.accent}; }}"
-        )
+        card.setStyleSheet(card_style("modelCard"))
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(6)
+        layout.setContentsMargins(*CARD_PADDING)
+        layout.setSpacing(CARD_SPACING)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(8)
-        title = QLabel(f"{key[0]} / {key[1].upper()}")
-        title.setStyleSheet(f"font-size: 15px; font-weight: 600; color: {t.text};")
-        title_row.addWidget(title)
-        title_row.addStretch()
+        title = ElidedLabel(f"{key[0]} / {key[1].upper()}")
+        title.setObjectName("cardTitle")
+        title.setStyleSheet(card_title_style())
+        title_row.addWidget(title, 1)
         badge = QLabel("已加载" if is_loaded else "已安装")
-        badge.setStyleSheet(
-            f"font-size: 12px; color: {t.success if is_loaded else t.text_muted}; "
-            f"background: {t.surface_alt}; padding: 2px 8px; border-radius: 4px;"
-        )
+        badge.setObjectName("cardBadge")
+        badge.setStyleSheet(badge_style("success" if is_loaded else "muted"))
         title_row.addWidget(badge)
         layout.addLayout(title_row)
 
@@ -403,19 +470,27 @@ class ModelPanel(QWidget):
             meta.append(f"Top-1 {entry['top1']:.1%}")
         if entry.get("latency_ms_ref") is not None:
             meta.append(f"参考延迟 {entry['latency_ms_ref']:.0f} ms")
-        meta_label = QLabel(" · ".join(meta) if meta else "本地已安装")
-        meta_label.setStyleSheet(f"font-size: 12px; color: {t.text_muted};")
+        meta_label = ElidedLabel(" · ".join(meta) if meta else "本地已安装")
+        meta_label.setObjectName("cardMeta")
+        meta_label.setStyleSheet(card_meta_style())
         layout.addWidget(meta_label)
 
+        layout.addStretch()
+
         actions = QHBoxLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(8)
         load = QPushButton("加载")
+        load.setStyleSheet(card_button_style("primary" if not is_loaded else "secondary"))
         load.clicked.connect(lambda _checked=False, k=key: self._load_from_card(k))
         unload = QPushButton("卸载")
+        unload.setStyleSheet(card_button_style("secondary"))
         unload.clicked.connect(lambda _checked=False, k=key: self._unload_from_card(k))
         delete = QPushButton("删除")
+        delete.setStyleSheet(card_button_style("secondary"))
         delete.clicked.connect(lambda _checked=False, k=key: self.delete_selected(k))
         for button in (load, unload, delete):
+            button.setFixedHeight(30)
             actions.addWidget(button)
         actions.addStretch()
         layout.addLayout(actions)

@@ -99,3 +99,42 @@ def test_mqtt_reload_env_constants_updates_module_globals(monkeypatch):
     assert mc.BROKER_PORT == 1884
     assert mc.STATUS_INTERVAL == 45
     assert values["MQTT_BROKER_PORT"] == "1884"
+
+
+def test_read_effective_env_priority_and_sources(tmp_path, monkeypatch):
+    cfg = _use_config_dir(tmp_path, monkeypatch)
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / ".env").write_text('API_BASE_URL="http://user.example"\n', encoding="utf-8")
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / ".env").write_text(
+        'API_BASE_URL="http://project.example"\n'
+        'MQTT_DEVICE_ID="proj-device"\n'
+        'EXTRA_PROJ_KEY="proj-extra"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(env_settings, "project_env_path", lambda: proj / ".env")
+    monkeypatch.setenv("API_BASE_URL", "http://runtime.example")
+    monkeypatch.setenv("MQTT_BROKER_HOST", "env.broker.local")
+    monkeypatch.delenv("MQTT_DEVICE_ID", raising=False)
+    monkeypatch.delenv("API_TIMEOUT", raising=False)
+
+    entries = env_settings.read_effective_env(include_project_env=True)
+
+    assert entries["API_BASE_URL"].source == "user"
+    assert entries["API_BASE_URL"].effective_value == "http://user.example"
+    assert entries["API_BASE_URL"].current == "http://runtime.example"
+    assert entries["API_BASE_URL"].runtime_value == "http://runtime.example"
+
+    assert entries["MQTT_BROKER_HOST"].source == "env"
+    assert entries["MQTT_BROKER_HOST"].effective_value == "env.broker.local"
+
+    assert entries["MQTT_DEVICE_ID"].source == "project"
+    assert entries["MQTT_DEVICE_ID"].effective_value == "proj-device"
+
+    assert entries["API_TIMEOUT"].source == "default"
+    assert entries["API_TIMEOUT"].effective_value == "10"
+
+    assert entries["EXTRA_PROJ_KEY"].source == "project"
+    assert entries["EXTRA_PROJ_KEY"].effective_value == "proj-extra"

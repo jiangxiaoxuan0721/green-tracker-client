@@ -77,3 +77,16 @@ def test_panel_module_has_no_hardcoded_hex_colors():
     source = Path(__file__).resolve().parent.parent.joinpath(
         "ui", "mqtt_panel.py").read_text(encoding="utf-8")
     assert not re.search(r"#[0-9A-Fa-f]{3,8}\b", source)
+
+
+def test_mqtt_info_displays_full_uuid_without_premature_ellipsis(panel):
+    uuid = "d6fc209d-c2bf-49a2-be9e-75c048f68745"
+    panel._set_info("device_id", uuid)
+    label = panel.info_labels["device_id"]
+    label.resize(480, 24)
+    assert label.text() == uuid
+    assert label.toolTip() == ""
+
+    splitter = panel.findChild(QSplitter)
+    assert splitter.widget(0).minimumWidth() >= 360
+    assert splitter.widget(1).minimumWidth() >= 360

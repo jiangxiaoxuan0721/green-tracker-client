@@ -21,21 +21,29 @@ class EnvField:
     group: str
     secret: bool = False
     numeric: bool = False
+    default: str = ""
 
 
 COMMON_FIELDS = (
-    EnvField("API_BASE_URL", "云端 API 地址", "服务连接"),
+    EnvField("API_BASE_URL", "云端 API 地址", "服务连接", default=config.DEFAULT_API_BASE_URL),
     EnvField("SECRET_KEY", "用户密钥", "服务连接", secret=True),
-    EnvField("API_TIMEOUT", "请求超时（秒）", "服务连接", numeric=True),
+    EnvField("API_TIMEOUT", "请求超时（秒）", "服务连接", numeric=True, default="10"),
     EnvField("GT_EDGE_ALGORITHM_ID", "默认算法 ID", "服务连接"),
     EnvField("MQTT_DEVICE_ID", "设备 ID", "MQTT"),
     EnvField("MQTT_DEVICE_SECRET", "设备密钥", "MQTT", secret=True),
-    EnvField("MQTT_BROKER_HOST", "Broker 地址", "MQTT"),
-    EnvField("MQTT_BROKER_PORT", "Broker 端口", "MQTT", numeric=True),
-    EnvField("MQTT_STATUS_INTERVAL", "状态上报间隔（秒）", "MQTT", numeric=True),
-    EnvField("DEVICE_HEARTBEAT_INTERVAL", "云端签到间隔（秒）", "同步与采集", numeric=True),
-    EnvField("COLLECT_INTERVAL", "采集轮询间隔（秒）", "同步与采集", numeric=True),
-    EnvField("VIRTUAL_SENSOR_INTERVAL", "虚拟传感器间隔（秒）", "同步与采集", numeric=True),
+    EnvField("MQTT_BROKER_HOST", "Broker 地址", "MQTT", default="green-tracker.cn"),
+    EnvField("MQTT_BROKER_PORT", "Broker 端口", "MQTT", numeric=True, default="1883"),
+    EnvField("MQTT_STATUS_INTERVAL", "状态上报间隔（秒）", "MQTT", numeric=True, default="30"),
+    EnvField("DEVICE_HEARTBEAT_INTERVAL", "云端签到间隔（秒）", "同步与采集", numeric=True, default="300"),
+    EnvField("COLLECT_INTERVAL", "采集轮询间隔（秒）", "同步与采集", numeric=True, default="1.0"),
+    EnvField("VIRTUAL_SENSOR_INTERVAL", "虚拟传感器间隔（秒）", "同步与采集", numeric=True, default="5.0"),
+)
+
+EXTRA_KNOWN_KEYS = (
+    "GREEN_TRACKER_DATA_DIR",
+    "GREEN_TRACKER_HEARTBEAT",
+    "GREEN_TRACKER_COMMAND_POLICY_FILE",
+    "GREEN_TRACKER_ENABLE_SHELL",
 )
 
 _MQTT_KEYS = {
@@ -45,6 +53,47 @@ _MQTT_KEYS = {
     "MQTT_BROKER_PORT",
     "MQTT_STATUS_INTERVAL",
 }
+
+
+@dataclass(frozen=True)
+class EnvEntry:
+    """单个环境变量的完整来源快照（配置值 + 当前进程现有值 + 默认值）。"""
+
+    key: str
+    configured: str | None = None  # 用户配置目录 .env 中的值
+    project: str | None = None     # 项目根目录 .env 中的值
+    current: str | None = None     # 当前进程 os.environ 中的现有值
+    default: str = ""              # 内置默认值
+
+    @property
+    def source(self) -> str:
+        if self.configured is not None:
+            return "user"
+        if self.current is not None:
+            return "env"
+        if self.project is not None:
+            return "project"
+        if self.default:
+            return "default"
+        return "unset"
+
+    @property
+    def effective_value(self) -> str:
+        """应加载到输入框中的值（优先用户配置 -> 当前进程现有值 -> 项目 .env -> 默认值）。"""
+        if self.configured is not None:
+            return self.configured
+        if self.current is not None:
+            return self.current
+        if self.project is not None:
+            return self.project
+        return self.default
+
+    @property
+    def runtime_value(self) -> str:
+        """当前进程正在生效的值（进程环境优先，否则回退内置默认）。"""
+        if self.current is not None:
+            return self.current
+        return self.default
 
 
 @dataclass(frozen=True)
@@ -59,8 +108,11 @@ def user_env_path() -> Path:
     return Path(config.config_dir()) / ".env"
 
 
-def read_user_env() -> dict[str, str]:
-    path = user_env_path()
+def project_env_path() -> Path:
+    return Path(config.project_root()) / ".env"
+
+
+def _read_dotenv_file(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
     values = dotenv_values(path)
@@ -69,6 +121,48 @@ def read_user_env() -> dict[str, str]:
         for key, value in values.items()
         if key
     }
+
+
+def read_user_env() -> dict[str, str]:
+    return _read_dotenv_file(user_env_path())
+
+
+def read_project_env() -> dict[str, str]:
+    return _read_dotenv_file(project_env_path())
+
+
+def read_effective_env(*, include_project_env: bool | None = None) -> dict[str, EnvEntry]:
+    """汇总用户配置、项目 .env、进程环境变量与内置默认值。
+
+    当 `GREEN_TRACKER_CONFIG_DIR` 显式重定向时（例如测试或隔离部署），默认不回退
+    读取仓库根目录 `.env`，避免开发态密钥混入隔离配置。
+    """
+    user_env = read_user_env()
+    if include_project_env is None:
+        include_project_env = not bool((os.getenv(config.CONFIG_DIR_ENV) or "").strip())
+    project_env = read_project_env() if include_project_env else {}
+
+    field_map = {field.key: field for field in COMMON_FIELDS}
+    ordered_keys: list[str] = [field.key for field in COMMON_FIELDS]
+    extra_keys: set[str] = set(user_env) | set(project_env)
+    for key in EXTRA_KNOWN_KEYS:
+        if key in os.environ:
+            extra_keys.add(key)
+    for key in sorted(extra_keys):
+        if key not in field_map and key != config.CONFIG_DIR_ENV:
+            ordered_keys.append(key)
+
+    entries: dict[str, EnvEntry] = {}
+    for key in ordered_keys:
+        field = field_map.get(key)
+        entries[key] = EnvEntry(
+            key=key,
+            configured=user_env.get(key) if key in user_env else None,
+            project=project_env.get(key) if key in project_env else None,
+            current=os.environ.get(key) if key in os.environ else None,
+            default=field.default if field else "",
+        )
+    return entries
 
 
 def validate_user_env(values: Mapping[str, object]) -> dict[str, str]:

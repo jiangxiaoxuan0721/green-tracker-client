@@ -20,7 +20,17 @@ from storage import paths
 
 
 # 设计系统
-from ui.theme import LEGACY_COLORS as COLORS
+from ui.theme import (
+    CARD_PADDING,
+    LEGACY_COLORS as COLORS,
+    PAGE_MARGINS,
+    PAGE_SPACING,
+    card_button_style,
+    card_meta_style,
+    card_style,
+    card_title_style,
+    page_title_style,
+)
 
 
 class UploadWorker(threading.Thread):
@@ -283,61 +293,103 @@ class BatchUploadPage(QWidget):
         self.scan_pending()
 
     def init_ui(self):
-        self.setStyleSheet(f"background-color: {COLORS['bg']};")
+        self.setObjectName("batchUploadPage")
+        self.setStyleSheet("QWidget#batchUploadPage { background: transparent; }")
         layout = QVBoxLayout()
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setContentsMargins(*PAGE_MARGINS)
+        layout.setSpacing(PAGE_SPACING)
 
-        # 标题栏：标题 + 返回按钮
+        # 标题栏
         title_layout = QHBoxLayout()
 
-        title = QLabel(f"批量上传")
-        title.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {COLORS['text_primary']};")
+        title = QLabel("批量上传")
+        title.setObjectName("pageTitle")
+        title.setStyleSheet(page_title_style())
         title_layout.addWidget(title)
 
         title_layout.addStretch()
 
         layout.addLayout(title_layout)
 
-        # 扫描结果
-        info_layout = QVBoxLayout()
+        # 扫描与进度摘要卡片
+        summary_card = QFrame()
+        summary_card.setObjectName("batchSummaryCard")
+        summary_card.setStyleSheet(card_style("batchSummaryCard", hoverable=False))
+        summary_layout = QVBoxLayout(summary_card)
+        summary_layout.setContentsMargins(*CARD_PADDING)
+        summary_layout.setSpacing(10)
 
         self.info_label = QLabel("正在扫描...")
-        self.info_label.setStyleSheet(f"font-size: 13px; color: {COLORS['text_primary']}; font-weight: 500;")
-        info_layout.addWidget(self.info_label)
-
-        layout.addLayout(info_layout)
-
-        # 进度区域
-        progress_layout = QVBoxLayout()
+        self.info_label.setObjectName("cardTitle")
+        self.info_label.setStyleSheet(card_title_style())
+        summary_layout.addWidget(self.info_label)
 
         # 进度条
         self.progress_bar = QProgressBar()
         self.progress_bar.setStyleSheet(f"""
             QProgressBar {{
-                border: none;
-                background-color: {COLORS['bg']};
-                border-radius: 2px;
-                height: 6px;
+                border: 1px solid {COLORS['border']};
+                background-color: {COLORS['surface_alt']};
+                border-radius: 4px;
+                height: 8px;
                 text-align: center;
             }}
             QProgressBar::chunk {{
                 background-color: {COLORS['accent']};
-                border-radius: 2px;
+                border-radius: 3px;
             }}
         """)
-        progress_layout.addWidget(self.progress_bar)
+        summary_layout.addWidget(self.progress_bar)
 
         # 进度信息
         self.progress_label = QLabel("")
-        self.progress_label.setStyleSheet(f"font-size: 11px; color: {COLORS['text_secondary']};")
-        progress_layout.addWidget(self.progress_label)
+        self.progress_label.setObjectName("cardMeta")
+        self.progress_label.setStyleSheet(card_meta_style())
+        summary_layout.addWidget(self.progress_label)
 
-        layout.addLayout(progress_layout)
+        # 操作按钮
+        btn_layout = QHBoxLayout()
+        btn_layout.setSpacing(8)
 
-        # 详情表格
+        self.btn_scan = QPushButton("重新扫描")
+        self.btn_scan.setFixedHeight(32)
+        self.btn_scan.setMinimumWidth(92)
+        self.btn_scan.setStyleSheet(card_button_style("secondary"))
+        self.btn_scan.clicked.connect(self.scan_pending)
+        btn_layout.addWidget(self.btn_scan)
+
+        self.btn_upload = QPushButton("开始上传")
+        self.btn_upload.setFixedHeight(32)
+        self.btn_upload.setMinimumWidth(92)
+        self.btn_upload.setStyleSheet(card_button_style("primary"))
+        self.btn_upload.clicked.connect(self.start_upload)
+        btn_layout.addWidget(self.btn_upload)
+
+        self.btn_stop = QPushButton("停止")
+        self.btn_stop.setFixedHeight(32)
+        self.btn_stop.setMinimumWidth(76)
+        self.btn_stop.setStyleSheet(card_button_style("danger"))
+        self.btn_stop.setEnabled(False)
+        self.btn_stop.clicked.connect(self.stop_upload)
+        btn_layout.addWidget(self.btn_stop)
+
+        btn_layout.addStretch()
+        summary_layout.addLayout(btn_layout)
+
+        layout.addWidget(summary_card)
+
+        # 详情卡片
+        detail_card = QFrame()
+        detail_card.setObjectName("batchDetailCard")
+        detail_card.setStyleSheet(card_style("batchDetailCard", hoverable=False))
+        detail_layout = QVBoxLayout(detail_card)
+        detail_layout.setContentsMargins(*CARD_PADDING)
+        detail_layout.setSpacing(8)
+
         detail_label = QLabel("上传详情")
-        detail_label.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {COLORS['text_primary']};")
-        layout.addWidget(detail_label)
+        detail_label.setObjectName("cardTitle")
+        detail_label.setStyleSheet(card_title_style())
+        detail_layout.addWidget(detail_label)
 
         self.detail_table = QTableWidget()
         self.detail_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -347,79 +399,25 @@ class BatchUploadPage(QWidget):
         self.detail_table.setStyleSheet(f"""
             QTableWidget {{
                 background-color: {COLORS['card']};
-                font-size: 11px;
+                border: 1px solid {COLORS['border']};
+                border-radius: 7px;
+                font-size: 12px;
             }}
             QTableWidget::item {{
                 padding: 4px;
             }}
             QHeaderView::section {{
-                background-color: {COLORS['bg']};
+                background-color: {COLORS['surface_alt']};
+                color: {COLORS['text_primary']};
                 padding: 6px;
                 border: none;
-                font-weight: 500;
+                font-weight: 600;
             }}
         """)
         self.detail_table.setMaximumHeight(250)
-        layout.addWidget(self.detail_table)
+        detail_layout.addWidget(self.detail_table)
 
-        # 按钮 - 简洁风格
-        btn_layout = QHBoxLayout()
-
-        self.btn_scan = QPushButton("重新扫描")
-        self.btn_scan.setFixedHeight(40)
-        self.btn_scan.setMinimumWidth(100)
-        self.btn_scan.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 13px;
-                padding: 6px 14px;
-                background-color: {COLORS['card']};
-                color: {COLORS['text_primary']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['bg']}; }}
-        """)
-        self.btn_scan.clicked.connect(self.scan_pending)
-        btn_layout.addWidget(self.btn_scan)
-
-        self.btn_upload = QPushButton("开始上传")
-        self.btn_upload.setFixedHeight(40)
-        self.btn_upload.setMinimumWidth(100)
-        self.btn_upload.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 13px;
-                padding: 6px 14px;
-                background-color: {COLORS['accent']};
-                color: white;
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['accent_hover']}; }}
-            QPushButton:disabled {{ background-color: {COLORS['muted']}; }}
-        """)
-        self.btn_upload.clicked.connect(self.start_upload)
-        btn_layout.addWidget(self.btn_upload)
-
-        self.btn_stop = QPushButton("停止")
-        self.btn_stop.setFixedHeight(40)
-        self.btn_stop.setMinimumWidth(90)
-        self.btn_stop.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 13px;
-                padding: 6px 14px;
-                background-color: {COLORS['danger']};
-                color: white;
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['danger']}; }}
-        """)
-        self.btn_stop.setEnabled(False)
-        self.btn_stop.clicked.connect(self.stop_upload)
-        btn_layout.addWidget(self.btn_stop)
-
-        btn_layout.addStretch()
-        layout.addLayout(btn_layout)
+        layout.addWidget(detail_card, 1)
 
         self.setLayout(layout)
 

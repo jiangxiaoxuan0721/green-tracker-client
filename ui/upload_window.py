@@ -1,9 +1,21 @@
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
-                             QComboBox, QLineEdit, QFileDialog, QTextEdit, QMessageBox)
+                             QComboBox, QLineEdit, QFileDialog, QTextEdit, QMessageBox, QFrame)
 from PyQt6.QtCore import QThread, pyqtSignal
 from api import upload_numeric_data, upload_file_data
 from api.cloud_state import get_cloud_state
-from ui.theme import LEGACY_COLORS as COLORS
+from ui.theme import (
+    CARD_PADDING,
+    FORM_CARD_MAX_WIDTH,
+    FORM_CARD_MIN_WIDTH,
+    LEGACY_COLORS as COLORS,
+    PAGE_MARGINS,
+    PAGE_SPACING,
+    card_button_style,
+    card_meta_style,
+    card_style,
+    card_title_style,
+    page_title_style,
+)
 
 
 class UploadDataThread(QThread):
@@ -45,14 +57,16 @@ class UploadPage(QWidget):
         self.info_label.setText(f"待上传数据目录: {paths.data_root()}")
 
     def init_ui(self):
-        # 下拉框样式 - 提高对比度
+        self.setObjectName("uploadPage")
+        # 下拉框与输入框样式 - 统一 1px 边框与圆角
         self.setStyleSheet(f"""
+            QWidget#uploadPage {{ background: transparent; }}
             QComboBox {{
                 background-color: {COLORS['card']};
                 color: {COLORS['text_primary']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-                padding: 4px 8px;
+                border: 1px solid {COLORS['border']};
+                border-radius: 7px;
+                padding: 5px 10px;
                 font-size: 13px;
             }}
             QComboBox:hover {{
@@ -60,7 +74,7 @@ class UploadPage(QWidget):
             }}
             QComboBox::drop-down {{
                 border: none;
-                width: 20px;
+                width: 22px;
             }}
             QComboBox::down-arrow {{
                 width: 12px;
@@ -70,15 +84,16 @@ class UploadPage(QWidget):
                 background-color: {COLORS['card']};
                 color: {COLORS['text_primary']};
                 selection-background-color: {COLORS['accent']};
-                selection-color: {COLORS['card']};
+                selection-color: {COLORS['text_on_accent']};
                 border: 1px solid {COLORS['border']};
+                border-radius: 6px;
             }}
             QLineEdit {{
                 background-color: {COLORS['card']};
                 color: {COLORS['text_primary']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-                padding: 4px 8px;
+                border: 1px solid {COLORS['border']};
+                border-radius: 7px;
+                padding: 5px 10px;
                 font-size: 13px;
             }}
             QLineEdit:hover {{
@@ -90,128 +105,168 @@ class UploadPage(QWidget):
         """)
 
         layout = QVBoxLayout()
-        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setContentsMargins(*PAGE_MARGINS)
+        layout.setSpacing(PAGE_SPACING)
 
-        # 标题栏：标题 + 返回按钮
+        # 标题栏
         title_layout = QHBoxLayout()
 
-        # 页面标题
         page_title = QLabel("上传数据")
-        page_title.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {COLORS['text_primary']};")
+        page_title.setObjectName("pageTitle")
+        page_title.setStyleSheet(page_title_style())
         title_layout.addWidget(page_title)
 
         title_layout.addStretch()
 
         layout.addLayout(title_layout)
 
-        # 主体部分
+        # 表单卡片
+        form_card = QFrame()
+        form_card.setObjectName("uploadFormCard")
+        form_card.setMinimumWidth(FORM_CARD_MIN_WIDTH)
+        form_card.setMaximumWidth(FORM_CARD_MAX_WIDTH)
+        form_card.setStyleSheet(card_style("uploadFormCard", hoverable=False))
+        form_layout = QVBoxLayout(form_card)
+        form_layout.setContentsMargins(*CARD_PADDING)
+        form_layout.setSpacing(10)
+
         self.info_label = QLabel()
-        self.info_label.setStyleSheet("font-size: 14px; padding: 5px;")
-        layout.addWidget(self.info_label)
+        self.info_label.setObjectName("cardMeta")
+        self.info_label.setStyleSheet(card_meta_style())
+        form_layout.addWidget(self.info_label)
 
         # 选择数据类型
         type_layout = QHBoxLayout()
-        type_layout.addWidget(QLabel("数据类型:"))
+        type_label = QLabel("数据类型:")
+        type_label.setObjectName("cardMeta")
+        type_label.setStyleSheet(card_meta_style())
+        type_layout.addWidget(type_label)
         self.combo_type = QComboBox()
-        self.combo_type.setFixedHeight(36)
+        self.combo_type.setFixedHeight(34)
         self.combo_type.addItems(["数字数据", "文件数据"])
         self.combo_type.currentTextChanged.connect(self.on_type_changed)
-        type_layout.addWidget(self.combo_type)
-        layout.addLayout(type_layout)
+        type_layout.addWidget(self.combo_type, 1)
+        form_layout.addLayout(type_layout)
 
         # 数字数据选项
         self.numeric_widget = QWidget()
+        self.numeric_widget.setObjectName("uploadNumericWrap")
+        self.numeric_widget.setStyleSheet("QWidget#uploadNumericWrap { background: transparent; border: none; }")
         numeric_layout = QVBoxLayout()
+        numeric_layout.setContentsMargins(0, 0, 0, 0)
+        numeric_layout.setSpacing(8)
 
         subtype_layout = QHBoxLayout()
-        subtype_layout.addWidget(QLabel("数据子类型:"))
+        subtype_label = QLabel("数据子类型:")
+        subtype_label.setObjectName("cardMeta")
+        subtype_label.setStyleSheet(card_meta_style())
+        subtype_layout.addWidget(subtype_label)
         self.combo_subtype = QComboBox()
-        self.combo_subtype.setFixedHeight(36)
+        self.combo_subtype.setFixedHeight(34)
         self.combo_subtype.addItems(["temperature", "humidity", "co2", "light", "pressure",
                                      "moisture", "ph", "ec", "temperature_soil"])
-        subtype_layout.addWidget(self.combo_subtype)
+        subtype_layout.addWidget(self.combo_subtype, 1)
         numeric_layout.addLayout(subtype_layout)
 
         value_layout = QHBoxLayout()
-        value_layout.addWidget(QLabel("数据值:"))
+        value_label = QLabel("数据值:")
+        value_label.setObjectName("cardMeta")
+        value_label.setStyleSheet(card_meta_style())
+        value_layout.addWidget(value_label)
         self.edit_value = QLineEdit()
         self.edit_value.setPlaceholderText("输入数值")
-        value_layout.addWidget(self.edit_value)
+        value_layout.addWidget(self.edit_value, 1)
         numeric_layout.addLayout(value_layout)
 
         self.numeric_widget.setLayout(numeric_layout)
-        layout.addWidget(self.numeric_widget)
+        form_layout.addWidget(self.numeric_widget)
 
         # 文件数据选项
         self.file_widget = QWidget()
+        self.file_widget.setObjectName("uploadFileWrap")
+        self.file_widget.setStyleSheet("QWidget#uploadFileWrap { background: transparent; border: none; }")
         file_layout = QVBoxLayout()
+        file_layout.setContentsMargins(0, 0, 0, 0)
+        file_layout.setSpacing(8)
 
         file_btn_layout = QHBoxLayout()
-        file_btn_layout.addWidget(QLabel("选择文件:"))
+        file_label = QLabel("选择文件:")
+        file_label.setObjectName("cardMeta")
+        file_label.setStyleSheet(card_meta_style())
+        file_btn_layout.addWidget(file_label)
         self.btn_select_file = QPushButton("浏览...")
-        self.btn_select_file.setFixedHeight(40)
-        self.btn_select_file.setMinimumWidth(90)
-        self.btn_select_file.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 13px;
-                padding: 6px 12px;
-                background-color: {COLORS['card']};
-                color: {COLORS['text_primary']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['bg']}; }}
-        """)
+        self.btn_select_file.setFixedHeight(32)
+        self.btn_select_file.setMinimumWidth(84)
+        self.btn_select_file.setStyleSheet(card_button_style("secondary"))
         self.btn_select_file.clicked.connect(self.select_file)
         file_btn_layout.addWidget(self.btn_select_file)
         self.label_file_path = QLabel("未选择文件")
+        self.label_file_path.setObjectName("cardMeta")
+        self.label_file_path.setStyleSheet(card_meta_style())
         file_btn_layout.addWidget(self.label_file_path)
         file_btn_layout.addStretch()
         file_layout.addLayout(file_btn_layout)
 
         subtype_file_layout = QHBoxLayout()
-        subtype_file_layout.addWidget(QLabel("数据子类型:"))
+        subtype_file_label = QLabel("数据子类型:")
+        subtype_file_label.setObjectName("cardMeta")
+        subtype_file_label.setStyleSheet(card_meta_style())
+        subtype_file_layout.addWidget(subtype_file_label)
         self.combo_subtype_file = QComboBox()
-        self.combo_subtype_file.setFixedHeight(36)
+        self.combo_subtype_file.setFixedHeight(34)
         self.combo_subtype_file.addItems(["rgb", "nir", "red_edge", "thermal", "multispectral", "video"])
-        subtype_file_layout.addWidget(self.combo_subtype_file)
+        subtype_file_layout.addWidget(self.combo_subtype_file, 1)
         file_layout.addLayout(subtype_file_layout)
 
         self.file_widget.setLayout(file_layout)
         self.file_widget.hide()
-        layout.addWidget(self.file_widget)
+        form_layout.addWidget(self.file_widget)
 
         # 描述输入
         desc_layout = QHBoxLayout()
-        desc_layout.addWidget(QLabel("描述:"))
+        desc_label = QLabel("描述:")
+        desc_label.setObjectName("cardMeta")
+        desc_label.setStyleSheet(card_meta_style())
+        desc_layout.addWidget(desc_label)
         self.edit_desc = QLineEdit()
         self.edit_desc.setPlaceholderText("可选描述")
-        desc_layout.addWidget(self.edit_desc)
-        layout.addLayout(desc_layout)
+        desc_layout.addWidget(self.edit_desc, 1)
+        form_layout.addLayout(desc_layout)
 
         # 上传按钮
+        action_layout = QHBoxLayout()
         self.btn_upload = QPushButton("上传数据")
-        self.btn_upload.setFixedHeight(40)
-        self.btn_upload.setMinimumWidth(120)
-        self.btn_upload.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 15px;
-                padding: 8px 20px;
-                background-color: {COLORS['warning_strong']};
-                color: white;
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['warning_hover']}; }}
-        """)
+        self.btn_upload.setFixedHeight(34)
+        self.btn_upload.setMinimumWidth(112)
+        self.btn_upload.setStyleSheet(card_button_style("primary"))
         self.btn_upload.clicked.connect(self.upload_data)
-        layout.addWidget(self.btn_upload)
+        action_layout.addWidget(self.btn_upload)
+        action_layout.addStretch()
+        form_layout.addLayout(action_layout)
 
-        # 日志显示
+        layout.addWidget(form_card)
+
+        # 日志卡片
+        log_card = QFrame()
+        log_card.setObjectName("uploadLogCard")
+        log_card.setMinimumWidth(FORM_CARD_MIN_WIDTH)
+        log_card.setMaximumWidth(FORM_CARD_MAX_WIDTH)
+        log_card.setStyleSheet(card_style("uploadLogCard", hoverable=False))
+        log_layout = QVBoxLayout(log_card)
+        log_layout.setContentsMargins(*CARD_PADDING)
+        log_layout.setSpacing(8)
+
+        log_title = QLabel("上传日志")
+        log_title.setObjectName("cardTitle")
+        log_title.setStyleSheet(card_title_style())
+        log_layout.addWidget(log_title)
+
         self.log_text = QTextEdit()
         self.log_text.setReadOnly(True)
         self.log_text.setStyleSheet("font-size: 12px;")
-        layout.addWidget(self.log_text)
+        log_layout.addWidget(self.log_text)
+
+        layout.addWidget(log_card, 1)
 
         self.setLayout(layout)
         self.on_type_changed("数字数据")
