@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (
 
 from inference import get_engine
 from inference.pipeline import (
-    annotation_state, save_algorithm_annotation, save_manual_annotation,
+    annotation_state, read_annotation, save_algorithm_annotation, save_manual_annotation,
 )
 from storage import paths
 from ui.theme import tokens
@@ -166,11 +166,7 @@ class AnnotationDialog(QDialog):
 
     @staticmethod
     def _saved(session_id: str, image: str) -> dict | None:
-        from inference.manifest import read_json
-        try:
-            return read_json(paths.inference_json(session_id, image))
-        except FileNotFoundError:
-            return None
+        return read_annotation(session_id, image)
 
     # ---- 操作 ----
     def batch_annotate(self):

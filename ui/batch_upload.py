@@ -700,6 +700,9 @@ class BatchUploadEntryPage(QWidget):
             self.table.setItem(row_index, 2, QTableWidgetItem(str(row["pending"])))
             self.table.setItem(row_index, 3, QTableWidgetItem("双击或点「进入批量上传」"))
 
+    # 类级别别名：进入页面时（MainWindow.on_page_enter）自动刷新待传数量。
+    on_enter = refresh_sessions
+
     def open_selected(self):
         row = self.table.currentRow()
         if row < 0 or self.main_window is None:

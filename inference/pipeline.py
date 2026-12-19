@@ -155,6 +155,14 @@ def save_manual_annotation(session_id: str, image_path: str, label: str,
         return saved
 
 
+def read_annotation(session_id: str, image: str) -> dict | None:
+    """读取统一标注 JSON（只读，供 UI 展示）；文件不存在返回 None。"""
+    try:
+        return read_json(paths.inference_json(session_id, image))
+    except FileNotFoundError:
+        return None
+
+
 def annotation_state(session_id: str, image: str) -> str:
     """统一标注状态：missing=未标注 local=本地已标注 pending=待上报 reported=已上报 failed=上报失败。"""
     try:

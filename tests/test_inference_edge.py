@@ -550,6 +550,34 @@ def test_manual_annotation_overrides_algorithm_result_and_rereports(platform):
     assert annotation_state(SESSION, "capture.png") == "reported"
 
 
+def test_legacy_annotation_file_without_source_still_reports(platform):
+    from inference.manifest import write_json
+    from inference.pipeline import _image_digest
+
+    # 直接写入旧版 JSON，不加载引擎：本用例只验证旧 schema 的读取与上报兼容性。
+    image = _capture_image()
+    legacy = {
+        "image": "capture.png",
+        "model": {"arch": "resnet50", "precision": "fp32", "format": "onnx", "backend": "cpu"},
+        "result": {"label": "red", "label_zh": "红色", "confidence": 0.99, "top3": None},
+        "metrics": {"preprocess_ms": 1.0, "inference_ms": 2.0, "peak_rss_mb": 3.0},
+        "alert": {"triggered": False, "threshold": 0.8},
+        "inferred_at": "2026-01-01T00:00:00Z",
+        "image_sha256": _image_digest(image.local_path),
+        "raw_data_id": "raw-test-id",
+    }
+    write_json(paths.inference_json(SESSION, "capture.png"), legacy)
+    assert annotation_state(SESSION, "capture.png") == "pending"
+    assert platform.reports == []
+    upload = _run_upload()  # 图片尚未上传，本次先传图片并顺带上报推理结果
+    assert len(upload["details"]) == 1 and upload["details"][0]["type"] == "file"
+    assert upload["details"][0]["status"] == "success"
+    assert len(platform.reports) == 1
+    _, payload = platform.reports[0]
+    assert set(payload) == {"image", "model", "result", "metrics", "alert", "inferred_at"}
+    assert annotation_state(SESSION, "capture.png") == "reported"
+
+
 def test_save_algorithm_annotation_requires_loaded_model(test_data):
     image_path = str(test_data / "none.png")
     from PIL import Image as PILImage
