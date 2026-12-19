@@ -490,6 +490,19 @@ def test_offline_capture_and_online_retry_through_batch_upload(platform, monkeyp
     assert len(platform.reports) == 2
 
 
+def test_algorithm_annotation_records_source_and_model_key(platform):
+    _install()
+    engine = get_engine()
+    engine.load("resnet50", "fp32")
+    image = _capture_image()
+    saved = infer_and_report(SESSION, image)
+    assert saved["source"] == "algorithm"
+    assert saved["model_key"] == "resnet50/fp32"
+    on_disk = json.loads(Path(paths.inference_json(SESSION, "capture.png")).read_text(encoding="utf-8"))
+    assert on_disk["source"] == "algorithm"
+    assert on_disk["model_key"] == "resnet50/fp32"
+
+
 def test_benchmark_c5_counts_and_fields(platform):
     _install()
     engine = get_engine()

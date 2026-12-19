@@ -94,6 +94,8 @@ def infer_and_report(session_id: str, record: "LocalFileRecord", model_key=None)
                     "result": {key: result[key] for key in _RESULT_FIELDS},
                     "metrics": {key: result[key] for key in _METRIC_FIELDS},
                     "alert": alert, "inferred_at": at, "image_sha256": digest,
+                    "source": "algorithm",
+                    "model_key": f"{model['arch']}/{model['precision']}",
                 }
                 if raw_data_id:
                     saved["raw_data_id"] = raw_data_id
