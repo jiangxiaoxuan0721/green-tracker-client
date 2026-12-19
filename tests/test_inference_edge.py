@@ -20,7 +20,13 @@ from inference.downloader import CHUNK_SIZE, DownloadProgress, download_package
 from inference.engine import InferenceEngine, get_engine
 from inference.manifest import deployed_model, fetch_manifest, load_cached_manifest, select_model
 from inference.metrics import measure_latency, measure_memory, measure_power
-from inference.pipeline import infer_and_report, pending_reports
+from inference.pipeline import (
+    annotation_state,
+    infer_and_report,
+    pending_reports,
+    save_algorithm_annotation,
+    save_manual_annotation,
+)
 from inference.preprocess import build_preprocess
 from mqtt.commands import CommandHandler
 from storage import paths
@@ -501,6 +507,66 @@ def test_algorithm_annotation_records_source_and_model_key(platform):
     on_disk = json.loads(Path(paths.inference_json(SESSION, "capture.png")).read_text(encoding="utf-8"))
     assert on_disk["source"] == "algorithm"
     assert on_disk["model_key"] == "resnet50/fp32"
+
+
+def test_manual_annotation_flows_through_upload(platform):
+    image = _capture_image()
+    saved = save_manual_annotation(SESSION, image.local_path, "稻瘟病")
+    assert saved["source"] == "manual"
+    assert saved["model"] == {"arch": "manual", "precision": "manual"}
+    assert saved["model_key"] is None
+    assert saved["result"]["label_zh"] == "稻瘟病"
+    assert saved["result"]["top3"] is None
+    assert annotation_state(SESSION, "capture.png") == "local"
+    assert platform.reports == []
+    assert _run_upload()["success"] == 1
+    assert len(platform.reports) == 1
+    _, payload = platform.reports[0]
+    assert payload["model"] == {"arch": "manual", "precision": "manual"}
+    assert payload["result"]["label"] == "稻瘟病"
+    assert "metrics" not in payload and "alert" not in payload
+    assert annotation_state(SESSION, "capture.png") == "reported"
+
+
+def test_save_algorithm_annotation_reports_with_chosen_model(platform):
+    _install()
+    engine = get_engine()
+    engine.load("resnet50", "fp32")
+    image = _capture_image()
+    saved = save_algorithm_annotation(SESSION, image.local_path, ("resnet50", "fp32"))
+    assert saved["source"] == "algorithm"
+    assert saved["model_key"] == "resnet50/fp32"
+    assert annotation_state(SESSION, "capture.png") == "local"
+    assert platform.reports == []
+    empty = save_manual_annotation(SESSION, image.local_path, "稻瘟病")
+    assert empty["source"] == "manual"
+
+
+def test_manual_annotation_overrides_algorithm_result_and_rereports(platform):
+    _install()
+    engine = get_engine()
+    engine.load("resnet50", "fp32")
+    image = _capture_image()
+    infer_and_report(SESSION, image)
+    assert annotation_state(SESSION, "capture.png") == "local"
+    assert _run_upload()["success"] == 1
+    assert platform.reports[-1][1]["result"]["label"] == "red"
+    assert annotation_state(SESSION, "capture.png") == "reported"
+
+    saved = save_manual_annotation(SESSION, image.local_path, "稻瘟病")
+    assert saved["result"]["label"] == "稻瘟病"
+    assert saved["raw_data_id"] == "raw-test-id"
+    assert len(platform.reports) == 2
+    assert platform.reports[-1][1]["result"]["label"] == "稻瘟病"
+    assert annotation_state(SESSION, "capture.png") == "reported"
+
+
+def test_save_algorithm_annotation_requires_loaded_model(test_data):
+    image_path = str(test_data / "none.png")
+    from PIL import Image as PILImage
+    PILImage.new("RGB", (8, 8), (0, 255, 0)).save(image_path)
+    assert save_algorithm_annotation(SESSION, image_path) is None
+    assert annotation_state(SESSION, "none.png") == "missing"
 
 
 def test_benchmark_c5_counts_and_fields(platform):

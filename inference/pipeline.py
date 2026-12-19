@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 _PAYLOAD_FIELDS = ("image", "model", "result", "metrics", "alert", "inferred_at")
 _RESULT_FIELDS = ("label", "label_zh", "confidence", "top3")
 _METRIC_FIELDS = ("preprocess_ms", "inference_ms", "peak_rss_mb")
+MANUAL_MODEL = {"arch": "manual", "precision": "manual"}
 _locks = tuple(threading.Lock() for _ in range(64))
 
 
@@ -57,7 +58,7 @@ def _submit(path: str, saved: dict, raw_data_id: str) -> bool:
     try:
         if not get_cloud_state().can_upload():
             raise RuntimeError("云端未向本设备开放数据上传能力")
-        upload_inference(raw_data_id, {key: saved[key] for key in _PAYLOAD_FIELDS})
+        upload_inference(raw_data_id, {key: saved[key] for key in _PAYLOAD_FIELDS if key in saved})
     except Exception as exc:
         logger.warning("推理结果上报失败 %s: %s", saved["image"], exc)
         saved["report_error"] = str(exc)
@@ -69,40 +70,42 @@ def _submit(path: str, saved: dict, raw_data_id: str) -> bool:
     return True
 
 
-def infer_and_report(session_id: str, record: "LocalFileRecord", model_key=None) -> dict | None:
+def _run_inference(session_id: str, image_path: str, model_key, raw_data_id: str | None) -> dict | None:
     engine = get_engine()
     if engine.active is None:
         return None
-    image = os.path.basename(record.local_path)
+    image = os.path.basename(image_path)
     path = paths.inference_json(session_id, image)
     try:
         with _lock(path):
             saved = _read(path, image)
-            digest = _image_digest(record.local_path)
-            raw_data_id = record.server_data_id
-            if saved.get("image_sha256") in (None, digest):
-                raw_data_id = raw_data_id or saved.get("raw_data_id")
-            if saved.get("image_sha256") != digest:
-                if model_key is None:
-                    result, model, alert, at = engine.predict_with_context(record.local_path)
-                else:
-                    result, model, alert, at = engine.predict_context_with_model(
-                        model_key, record.local_path
-                    )
-                saved = {
-                    "image": image, "model": model,
-                    "result": {key: result[key] for key in _RESULT_FIELDS},
-                    "metrics": {key: result[key] for key in _METRIC_FIELDS},
-                    "alert": alert, "inferred_at": at, "image_sha256": digest,
-                    "source": "algorithm",
-                    "model_key": f"{model['arch']}/{model['precision']}",
-                }
+            digest = _image_digest(image_path)
+            # 内容变化（digest 不同）时旧 raw_data_id 属于旧内容，不沿用（与原 infer_and_report 语义一致）。
+            if raw_data_id is None and saved.get("image_sha256") in (None, digest):
+                raw_data_id = saved.get("raw_data_id")
+            if saved.get("image_sha256") == digest:
+                # 同内容图片已有算法标注，直接复用并按需补报。
                 if raw_data_id:
-                    saved["raw_data_id"] = raw_data_id
-                write_json(path, saved)
-                if alert["triggered"]:
-                    logger.warning("本地告警 %s: %s (%.1f%%)", image, result["label_zh"],
-                                   result["confidence"] * 100)
+                    _submit(path, saved, raw_data_id)
+                return saved
+            if model_key is None:
+                result, model, alert, at = engine.predict_with_context(image_path)
+            else:
+                result, model, alert, at = engine.predict_context_with_model(model_key, image_path)
+            saved = {
+                "image": image, "model": model,
+                "result": {key: result[key] for key in _RESULT_FIELDS},
+                "metrics": {key: result[key] for key in _METRIC_FIELDS},
+                "alert": alert, "inferred_at": at, "image_sha256": digest,
+                "source": "algorithm",
+                "model_key": f"{model['arch']}/{model['precision']}",
+            }
+            if raw_data_id:
+                saved["raw_data_id"] = raw_data_id
+            write_json(path, saved)
+            if alert["triggered"]:
+                logger.warning("本地告警 %s: %s (%.1f%%)", image, result["label_zh"],
+                               result["confidence"] * 100)
             if raw_data_id:
                 _submit(path, saved, raw_data_id)
             return saved
@@ -111,6 +114,60 @@ def infer_and_report(session_id: str, record: "LocalFileRecord", model_key=None)
     except Exception:
         logger.exception("图像边缘推理失败: %s", image)
         return None
+
+
+def infer_and_report(session_id: str, record: "LocalFileRecord", model_key=None) -> dict | None:
+    return _run_inference(session_id, record.local_path, model_key, record.server_data_id)
+
+
+def save_algorithm_annotation(session_id: str, image_path: str,
+                              model_key: tuple[str, str] | None = None) -> dict | None:
+    """为任意本地图片补跑算法标注，写入统一标注 JSON。"""
+    return _run_inference(session_id, image_path, model_key, None)
+
+
+def save_manual_annotation(session_id: str, image_path: str, label: str,
+                           label_zh: str | None = None, confidence: float = 1.0) -> dict:
+    """写入手动标注（覆盖已有算法标注）；已绑定服务器 ID 时立即重新上报。"""
+    if not label or not str(label).strip():
+        raise ValueError("手动标注内容不能为空")
+    label = str(label).strip()
+    image = os.path.basename(image_path)
+    path = paths.inference_json(session_id, image)
+    digest = _image_digest(image_path)
+    with _lock(path):
+        saved = _read(path, image)
+        raw_data_id = saved.get("raw_data_id")
+        saved = {
+            "image": image, "model": MANUAL_MODEL,
+            "result": {"label": label, "label_zh": label_zh or label,
+                       "confidence": float(confidence), "top3": None},
+            "source": "manual", "model_key": None,
+            "inferred_at": utc_now(), "image_sha256": digest,
+        }
+        if raw_data_id:
+            saved["raw_data_id"] = raw_data_id
+        saved.pop("reported_at", None)
+        saved.pop("report_error", None)
+        write_json(path, saved)
+        if raw_data_id:
+            _submit(path, saved, raw_data_id)
+        return saved
+
+
+def annotation_state(session_id: str, image: str) -> str:
+    """统一标注状态：missing=未标注 local=本地已标注 pending=待上报 reported=已上报 failed=上报失败。"""
+    try:
+        saved = read_json(paths.inference_json(session_id, image))
+    except FileNotFoundError:
+        return "missing"
+    if "result" not in saved:
+        return "missing"
+    if not saved.get("raw_data_id"):
+        return "local"
+    if saved.get("report_error"):
+        return "failed"
+    return "reported" if saved.get("reported_at") else "pending"
 
 
 def report_image(session_id: str, image: str, raw_data_id: str | None = None) -> bool | None:
