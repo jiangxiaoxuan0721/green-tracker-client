@@ -175,3 +175,45 @@ def test_main_window_enforces_minimum_size(qapp):
         assert window._resizing is False
     finally:
         window.close()
+
+
+def test_modal_messagebox_dismissed_on_other_window_activation(qapp):
+    """点击主窗口激活它时，模态 QMessageBox 被直接销毁。"""
+    from PyQt6.QtCore import QCoreApplication
+    from PyQt6.QtWidgets import QMessageBox, QWidget
+    from PyQt6 import sip
+
+    from ui.main_window import ModalMessageBoxDismissFilter
+
+    dismiss_filter = ModalMessageBoxDismissFilter()
+    qapp.installEventFilter(dismiss_filter)
+    try:
+        box = QMessageBox()
+        box.setWindowModality(Qt.WindowModality.ApplicationModal)
+        box.show()
+        main_window = QWidget()
+        main_window.show()
+
+        qapp.sendEvent(main_window, QEvent(QEvent.Type.WindowActivate))
+        assert not box.isVisible()  # 弹窗立即关闭
+        qapp.processEvents()
+        assert sip.isdeleted(box)  # 对象已被销毁
+
+        # 激活弹窗自身不触发销毁
+        box2 = QMessageBox()
+        box2.setWindowModality(Qt.WindowModality.ApplicationModal)
+        box2.show()
+        qapp.sendEvent(box2, QEvent(QEvent.Type.WindowActivate))
+        assert box2.isVisible()
+        box2.close()
+    finally:
+        qapp.removeEventFilter(dismiss_filter)
+
+
+def test_modal_messagebox_dismiss_filter_installed_by_shell(qapp):
+    """MainWindow 构建时会安装弹窗销毁过滤器（且全局只装一次）。"""
+    window = MainWindow()
+    assert window is not None
+    from ui.main_window import _modal_message_box_dismiss_filter
+    assert _modal_message_box_dismiss_filter is not None
+    window.close()

@@ -2,11 +2,11 @@ import ctypes
 import os
 import sys
 
-from PyQt6.QtCore import QDateTime, QEvent, QPoint, QRect, QSize, QTime, QTimer, Qt, pyqtSignal
+from PyQt6.QtCore import QDateTime, QEvent, QObject, QPoint, QRect, QSize, QTime, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QPushButton,
-    QStackedWidget, QStatusBar, QToolButton, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QMessageBox,
+    QPushButton, QStackedWidget, QStatusBar, QToolButton, QVBoxLayout, QWidget,
 )
 
 import config
@@ -15,6 +15,33 @@ from device.runtime import init_data_sensor
 from ui.theme import ThemeManager, apply, qss, tokens
 from ui.title_bar import TitleBar
 from ui.window_effects import apply_window_backdrop, supports_translucent_window
+
+
+class ModalMessageBoxDismissFilter(QObject):
+    """主窗口被模态 QMessageBox 卡住时，点击主窗口直接销毁该弹窗。
+
+    模态 QMessageBox 会阻塞主界面输入：点击主页只会把它拉到最前却无法
+    操作。这里监听窗口激活：当活动窗口不是弹窗自身（即用户点击了主
+    界面）时，关闭并销毁活动中 QMessageBox，界面立即恢复可用。
+    """
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.WindowActivate and isinstance(obj, QWidget):
+            modal = QApplication.activeModalWidget()
+            if isinstance(modal, QMessageBox) and obj.window() is not modal.window():
+                modal.close()
+                modal.deleteLater()
+        return False
+
+
+_modal_message_box_dismiss_filter: ModalMessageBoxDismissFilter | None = None
+
+
+def _install_modal_message_box_dismiss_filter() -> None:
+    global _modal_message_box_dismiss_filter
+    if _modal_message_box_dismiss_filter is None:
+        _modal_message_box_dismiss_filter = ModalMessageBoxDismissFilter()
+        QApplication.instance().installEventFilter(_modal_message_box_dismiss_filter)
 
 
 NAV_ITEMS = [
@@ -108,6 +135,7 @@ class MainWindow(QWidget):
 
     def _build_shell(self) -> None:
         apply(QApplication.instance())
+        _install_modal_message_box_dismiss_filter()
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
