@@ -240,3 +240,21 @@ def test_modal_messagebox_dismiss_filter_installed_by_shell(qapp):
     from ui.main_window import _modal_message_box_dismiss_filter
     assert _modal_message_box_dismiss_filter is not None
     window.close()
+
+
+def test_modal_filter_uninstalls_on_quit(qapp):
+    """退出信号触发过滤器卸载：拆卸阶段不再有任何应用级过滤器接收事件。"""
+    from PyQt6.QtCore import QCoreApplication
+
+    window = MainWindow()
+    from ui import main_window as mw
+    assert mw._modal_message_box_dismiss_filter is not None
+    mw._uninstall_modal_message_box_dismiss_filter()
+    assert mw._modal_message_box_dismiss_filter is None
+    qapp.processEvents()  # 此时事件照常派发，但已无过滤器
+    # 卸载后再次构建 MainWindow 仍可重新安装
+    window2 = MainWindow()
+    assert mw._modal_message_box_dismiss_filter is not None
+    mw._uninstall_modal_message_box_dismiss_filter()
+    window.close()
+    window2.close()

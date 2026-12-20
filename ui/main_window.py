@@ -55,11 +55,27 @@ class ModalDialogGuardFilter(QObject):
 _modal_message_box_dismiss_filter: ModalDialogGuardFilter | None = None
 
 
+def _uninstall_modal_message_box_dismiss_filter() -> None:
+    """程序退出时卸载过滤器。
+
+    QApplication 拆卸阶段仍会派发少量事件；过滤器若还挂在上面对
+    半销毁的对象调用 event.type() 会段错误（退出时崩溃）。
+    """
+    global _modal_message_box_dismiss_filter
+    if _modal_message_box_dismiss_filter is not None:
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(_modal_message_box_dismiss_filter)
+        _modal_message_box_dismiss_filter = None
+
+
 def _install_modal_message_box_dismiss_filter() -> None:
     global _modal_message_box_dismiss_filter
-    if _modal_message_box_dismiss_filter is None:
+    app = QApplication.instance()
+    if _modal_message_box_dismiss_filter is None and app is not None:
         _modal_message_box_dismiss_filter = ModalDialogGuardFilter()
-        QApplication.instance().installEventFilter(_modal_message_box_dismiss_filter)
+        app.installEventFilter(_modal_message_box_dismiss_filter)
+        app.aboutToQuit.connect(_uninstall_modal_message_box_dismiss_filter)
 
 
 NAV_ITEMS = [
