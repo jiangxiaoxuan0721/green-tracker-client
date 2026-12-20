@@ -39,6 +39,7 @@ from ui.theme import (
     LEGACY_COLORS as COLORS,
     PAGE_MARGINS,
     PAGE_SPACING,
+    badge_style,
     card_button_style,
     card_meta_style,
     card_style,
@@ -51,6 +52,10 @@ _CSV_FIELDNAMES = ["timestamp", "sensor_id", "data_type", "value", "unit", "is_u
 _CSV_HEADER = ",".join(_CSV_FIELDNAMES)
 _IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
 _THUMBNAIL_SIZE = 96
+_PREVIEW_SIZE = 480
+_ANNOTATION_STATE_TONE = {
+    "missing": "warning", "local": "success", "pending": "accent",
+}
 
 
 def _read_csv_rows(csv_file: str) -> list[dict]:
@@ -280,29 +285,74 @@ class LocalDataPage(QWidget):
         layout.setSpacing(8)
 
         body = QHBoxLayout()
-        body.setSpacing(12)
+        body.setSpacing(16)
 
+        # 左侧：缩略图选择网格（固定网格、禁止拖动，文件名只放 tooltip）
         self.image_list = QListWidget()
         self.image_list.setViewMode(QListWidget.ViewMode.IconMode)
+        self.image_list.setMovement(QListWidget.Movement.Static)
         self.image_list.setIconSize(QSize(_THUMBNAIL_SIZE, _THUMBNAIL_SIZE))
+        self.image_list.setGridSize(
+            QSize(_THUMBNAIL_SIZE + 16, _THUMBNAIL_SIZE + 16))
         self.image_list.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.image_list.setFixedWidth(_THUMBNAIL_SIZE + 96)
+        self.image_list.setSelectionMode(
+            QListWidget.SelectionMode.SingleSelection)
+        self.image_list.setFixedWidth(_THUMBNAIL_SIZE + 44)
+        self.image_list.setStyleSheet(f"""
+            QListWidget {{
+                background: transparent; border: none; outline: 0; padding: 0 2px;
+            }}
+            QListWidget::item {{ border: 2px solid transparent; border-radius: 8px; }}
+            QListWidget::item:hover {{ border-color: {COLORS['border']}; }}
+            QListWidget::item:selected {{
+                border-color: {COLORS['accent']}; background: {COLORS['surface_alt']};
+            }}
+        """)
         self.image_list.currentRowChanged.connect(self._update_detail)
         body.addWidget(self.image_list)
 
+        # 右侧：大图预览 + 结构化信息
         detail = QVBoxLayout()
-        detail.setSpacing(6)
+        detail.setSpacing(10)
+
         self.detail_name = QLabel("未选择图片")
-        self.detail_upload_state = QLabel("上传状态：—")
-        self.detail_annotation_state = QLabel("标注状态：—")
-        self.detail_annotation_content = QLabel("标注内容：—")
-        for label in (self.detail_name, self.detail_upload_state,
-                      self.detail_annotation_state, self.detail_annotation_content):
-            label.setObjectName("cardMeta")
-            label.setStyleSheet(card_meta_style())
-            label.setWordWrap(True)
-            detail.addWidget(label)
-        detail.addStretch()
+        self.detail_name.setObjectName("cardTitle")
+        self.detail_name.setStyleSheet(card_title_style())
+        self.detail_name.setWordWrap(True)
+        detail.addWidget(self.detail_name)
+
+        badges = QHBoxLayout()
+        badges.setSpacing(8)
+        self.badge_upload = QLabel("未上传")
+        self.badge_upload.setStyleSheet(badge_style("muted"))
+        badges.addWidget(self.badge_upload)
+        self.badge_annotation = QLabel("未标注")
+        self.badge_annotation.setStyleSheet(badge_style("muted"))
+        badges.addWidget(self.badge_annotation)
+        badges.addStretch()
+        detail.addLayout(badges)
+
+        self.image_preview = QLabel("—")
+        self.image_preview.setObjectName("imagePreview")
+        self.image_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.image_preview.setMinimumHeight(240)
+        self.image_preview.setStyleSheet(f"""
+            QLabel#imagePreview {{
+                background: {COLORS['card']}; color: {COLORS['text_secondary']};
+                border: 1px solid {COLORS['border']}; border-radius: 10px;
+            }}
+        """)
+        detail.addWidget(self.image_preview, 1)
+
+        self.annotation_caption = QLabel("标注内容")
+        self.annotation_caption.setStyleSheet(card_meta_style())
+        detail.addWidget(self.annotation_caption)
+        self.detail_annotation_content = QLabel("—")
+        self.detail_annotation_content.setWordWrap(True)
+        self.detail_annotation_content.setStyleSheet(
+            f"QLabel {{ font-size: 15px; font-weight: 600; "
+            f"color: {COLORS['text_primary']}; background: transparent; border: none; }}")
+        detail.addWidget(self.detail_annotation_content)
 
         detail_buttons = QHBoxLayout()
         self.btn_reannotate = QPushButton("补跑标注")
@@ -530,8 +580,10 @@ class LocalDataPage(QWidget):
             names = sorted(name for name in os.listdir(directory)
                            if name.lower().endswith(_IMAGE_EXTENSIONS))
         for name in names:
-            item = QListWidgetItem(name)
+            item = QListWidgetItem()
             item.setIcon(QIcon(_thumbnail_pixmap(os.path.join(directory, name))))
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            item.setToolTip(name)
             self.image_list.addItem(item)
         if names:
             self.image_list.setCurrentRow(0)
@@ -540,13 +592,19 @@ class LocalDataPage(QWidget):
 
     def _current_image(self) -> str:
         item = self.image_list.currentItem()
-        return item.text() if item is not None else ""
+        if item is None:
+            return ""
+        return str(item.data(Qt.ItemDataRole.UserRole) or "")
 
     def _clear_detail(self):
         self.detail_name.setText("未选择图片")
-        self.detail_upload_state.setText("上传状态：—")
-        self.detail_annotation_state.setText("标注状态：—")
-        self.detail_annotation_content.setText("标注内容：—")
+        self.badge_upload.setText("未上传")
+        self.badge_upload.setStyleSheet(badge_style("muted"))
+        self.badge_annotation.setText("未标注")
+        self.badge_annotation.setStyleSheet(badge_style("muted"))
+        self.image_preview.setText("—")
+        self.image_preview.setPixmap(QPixmap())
+        self.detail_annotation_content.setText("—")
         self.btn_upload_image.setEnabled(False)
 
     def _update_detail(self, *_args):
@@ -557,18 +615,28 @@ class LocalDataPage(QWidget):
             return
         uploaded = bool(self._image_status.get(image, {}).get("uploaded", False))
         self.detail_name.setText(image)
-        self.detail_upload_state.setText("上传状态：" + ("已上传" if uploaded else "未上传"))
+        if uploaded:
+            self.badge_upload.setText("已上传")
+            self.badge_upload.setStyleSheet(badge_style("success"))
+        else:
+            self.badge_upload.setText("未上传")
+            self.badge_upload.setStyleSheet(badge_style("muted"))
         state = annotation_state(session, image)
-        self.detail_annotation_state.setText(
-            f"标注状态：{_STATE_TEXT.get(state, state)}")
+        state_text = _STATE_TEXT.get(state, state)
+        self.badge_annotation.setText(state_text)
+        self.badge_annotation.setStyleSheet(badge_style(
+            _ANNOTATION_STATE_TONE.get(state, "muted")))
+        image_path = os.path.join(paths.images_dir(session), image)
+        self.image_preview.setText("")
+        self.image_preview.setPixmap(_thumbnail_pixmap(image_path, _PREVIEW_SIZE))
         saved = read_annotation(session, image) or {}
         result = saved.get("result") or {}
         label = result.get("label_zh") or result.get("label") or "—"
         confidence = result.get("confidence")
         if isinstance(confidence, (int, float)):
-            content = f"标注内容：{label}（置信度 {confidence:.1%}）"
+            content = f"{label}（置信度 {confidence:.1%}）"
         else:
-            content = f"标注内容：{label}"
+            content = label
         self.detail_annotation_content.setText(content)
         self.btn_upload_image.setEnabled(not uploaded)
 

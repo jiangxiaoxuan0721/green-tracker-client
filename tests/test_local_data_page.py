@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QListWidget
 from PIL import Image
 
 SESSION = "sess-local"
@@ -138,13 +138,17 @@ def test_image_list_detail_and_manual_annotation(env, page, monkeypatch):
     page.tabs.setCurrentWidget(page.images_tab)
     page.image_list.setCurrentRow(0)
     assert page.image_list.count() == 2
+    assert page.image_list.movement() == QListWidget.Movement.Static  # 缩略图不可拖动
+    assert page.image_list.currentItem().text() == ""  # 文件名不显示在缩略图内
+    assert page.image_list.currentItem().toolTip() == "photo_nir.png"
     assert page._current_image() == "photo_nir.png"  # 排序后 nir 在前
 
     page.image_list.setCurrentRow(1)
     assert page._current_image() == "photo_rgb.png"
     assert page.detail_name.text() == "photo_rgb.png"
-    assert page.detail_upload_state.text() == "上传状态：未上传"
-    assert "未标注" in page.detail_annotation_state.text()
+    assert not page.image_preview.pixmap().isNull()  # 右侧显示大图预览
+    assert page.badge_upload.text() == "未上传"
+    assert page.badge_annotation.text() == "未标注"
 
     monkeypatch.setattr(
         "PyQt6.QtWidgets.QInputDialog.getText", lambda *a, **k: ("稻曲病", True))
@@ -155,7 +159,7 @@ def test_image_list_detail_and_manual_annotation(env, page, monkeypatch):
     assert saved["source"] == "manual"
     assert saved["result"]["label"] == "稻曲病"
 
-    assert "本地已标注" in page.detail_annotation_state.text()
+    assert page.badge_annotation.text() == "本地已标注"
     assert "稻曲病" in page.detail_annotation_content.text()
 
 
@@ -208,7 +212,7 @@ def test_image_upload_reports_and_marks_uploaded(env, page, monkeypatch):
         Path(paths.images_status_json(SESSION)).read_text(encoding="utf-8"))
     assert status["photo_rgb.png"]["uploaded"] is True
     assert not page.btn_upload_image.isEnabled()
-    assert "已上传" in page.detail_upload_state.text()
+    assert page.badge_upload.text() == "已上传"
 
 
 def test_image_upload_guesses_nir_subtype(env, page, monkeypatch):
