@@ -625,40 +625,42 @@ def qt_window(monkeypatch):
     window.close()
 
 
-def test_model_management_lists_three_precisions_and_loads_in_background(platform, qt_window):
-    selected_url = platform.add_variant("fp16")
-    platform.add_variant("int8")
+def _finish_page(page, timeout=5):
+    """等待云端下载页面后台操作结束（页面 busy 与主页面 busy 相互独立）。"""
+    from PyQt6.QtWidgets import QApplication
+
+    qapp = QApplication.instance()
+    deadline = time.monotonic() + timeout
+    while page.busy and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.005)
+    assert not page.busy
+
+
+def test_local_cards_show_installed_state_and_load_on_click(platform, qt_window):
+    _install()
     window, finish = qt_window
     window.show_model_panel_page()
     panel = window.model_panel_page
     panel.algorithm_id.setText(ALGORITHM)
     panel.refresh_button.click()
     finish()
-    assert panel.table.rowCount() == 3
-    assert panel.table.currentRow() == 0
-    assert panel.table.item(0, 7).text() == "已部署"
-    assert panel.precision_selector.count() == 3
-    assert panel.precision_selector.isEnabled()
-    assert panel.precision_selector.currentText() == "FP32（云端默认）"
+    from PyQt6.QtWidgets import QLabel
 
-    panel.table.selectRow(2)
-    assert panel.precision_selector.currentData() == ("resnet50", "int8")
-    panel.precision_selector.setCurrentIndex(1)
-    assert panel.table.currentRow() == 1
-    panel.refresh_button.click()
-    finish()
-    assert panel.precision_selector.currentData() == ("resnet50", "fp16")
+    key = ("resnet50", "fp32")
+    assert key in panel.cards
+    badge_texts = [b.text() for b in panel.cards[key].findChildren(QLabel)]
+    assert "已安装" in badge_texts
 
-    panel.download_button.click()
-    finish()
-    assert panel.table.item(1, 6).text() == "已安装"
-    panel.load_button.click()
-    finish()
-    assert panel.engine.active["precision"] == "fp16"
-    panel.unload_button.click()
-    finish()
+    panel._load_from_card(key)
+    assert panel.engine.active["precision"] == "fp32"
+    badge_texts = [b.text() for b in panel.cards[key].findChildren(QLabel)]
+    assert "已加载" in badge_texts
+
+    panel._unload_from_card(key)
     assert panel.engine.active is None
-    assert platform.downloaded == [selected_url]
+    badge_texts = [b.text() for b in panel.cards[key].findChildren(QLabel)]
+    assert "已安装" in badge_texts
 
 
 def test_cloud_discovery_downloads_only_selected_pytorch_archive(platform, qt_window):
@@ -667,32 +669,27 @@ def test_cloud_discovery_downloads_only_selected_pytorch_archive(platform, qt_wi
         "src/predict.py": "raise AssertionError('container code must stay in the archive')",
         "src/weights/rice.pt": b"PyTorch fixture",
     })
-    window, finish = qt_window
+    window, _finish = qt_window
     window.show_model_panel_page()
     panel = window.model_panel_page
     panel.cloud_button.click()
-    finish()
-    assert panel.cloud_algorithms.currentIndex() == -1
-    assert panel.cloud_algorithms.itemData(0) == ALGORITHM
-    assert "水稻识别" in panel.cloud_algorithms.itemText(0)
-    panel.cloud_algorithms.activated.emit(0)
-    finish()
-    assert panel.cloud_stack.currentIndex() == 1
-    assert panel.algorithm_id.text() == ALGORITHM
-    assert panel.table.rowCount() == 2
-    assert [panel.precision_selector.itemData(i) for i in range(panel.precision_selector.count())] == [
-        ("resnet50", "fp32"), ("resnet50", "int8")
-    ]
+    page = window.cloud_download_page
+    _finish_page(page)
+    assert page.cloud_algorithms.currentIndex() == -1
+    assert page.cloud_algorithms.itemData(0) == ALGORITHM
+    assert "水稻识别" in page.cloud_algorithms.itemText(0)
+    page.cloud_algorithms.activated.emit(0)
+    _finish_page(page)
+    assert page.manifest["algorithm_id"] == ALGORITHM
+    assert [entry["precision"] for entry in page.rows] == ["fp32", "int8"]
     assert platform.downloaded == []
 
-    panel.precision_selector.setCurrentIndex(1)
-    panel.download_button.click()
-    finish()
+    page.precision_selector.setCurrentIndex(1)
+    page.download_button.click()
+    _finish_page(page)
     assert platform.downloaded == [selected_url]
-    assert panel.table.item(1, 6).text() == "已校验 ZIP"
-    assert not panel.load_button.isEnabled()
     directory = Path(paths.model_dir("resnet50", "int8"))
-    entry = select_model(panel.manifest, "resnet50", "int8")
+    entry = select_model(page.manifest, "resnet50", "int8")
     assert hashlib.sha256((directory / "model.zip").read_bytes()).hexdigest() == entry["sha256"]
     assert not (directory / "src").exists()
     with ZipFile(directory / "model.zip") as package:
@@ -700,31 +697,21 @@ def test_cloud_discovery_downloads_only_selected_pytorch_archive(platform, qt_wi
     with pytest.raises(NotImplementedError, match="pth"):
         get_engine().load("resnet50", "int8")
 
-    panel.algorithm_id.setText("another-algorithm")
-    assert not panel.download_button.isEnabled()
-    panel.refresh_button.click()
-    finish()
-    assert panel.precision_selector.count() == 0
-    assert not panel.precision_selector.isEnabled()
-    panel.back_button.click()
-    assert panel.cloud_stack.currentIndex() == 0
-
 
 def test_variant_label_updates_when_precision_changes(platform, qt_window):
     platform.add_variant("int8", files={"model.onnx": b"int8-weights" * 64, "config.json": "{}"})
-    window, finish = qt_window
+    window, _finish = qt_window
     window.show_model_panel_page()
     panel = window.model_panel_page
-    panel.algorithm_id.setText(ALGORITHM)
-    panel.refresh_button.click()
-    finish()
     panel.cloud_button.click()
-    panel.cloud_algorithms.activated.emit(0)
-    finish()
-    first = panel.variant_label.text()
+    page = window.cloud_download_page
+    _finish_page(page)
+    page.cloud_algorithms.activated.emit(0)
+    _finish_page(page)
+    first = page.variant_label.text()
     assert first != "—"
-    panel.precision_selector.setCurrentIndex(1)
-    assert panel.variant_label.text() != first or panel.precision_selector.count() == 1
+    page.precision_selector.setCurrentIndex(1)
+    assert page.variant_label.text() != first or page.precision_selector.count() == 1
 
 
 @pytest.mark.parametrize("truncate", [False, True], ids=["success", "interrupted"])
@@ -744,70 +731,75 @@ def test_model_download_shows_live_progress_and_diagnostics(platform, qt_window,
             stream.write(data[CHUNK_SIZE:])
 
     platform.write_package = write_package
-    window, finish = qt_window
+    window, _finish = qt_window
     window.show_model_panel_page()
     panel = window.model_panel_page
-    panel.algorithm_id.setText(ALGORITHM)
-    panel.refresh_button.click()
-    finish()
-    panel.precision_selector.setCurrentIndex(1)
-    panel.download_button.click()
+    panel.cloud_button.click()
+    page = window.cloud_download_page
+    _finish_page(page)
+    page.refresh_manifest(ALGORITHM)
+    _finish_page(page)
+    page.precision_selector.setCurrentIndex(1)
+    page.download_button.click()
 
     live_percent = CHUNK_SIZE * 100 // size
     try:
         deadline = time.monotonic() + 3
-        while panel.download_bar.value() < live_percent and time.monotonic() < deadline:
+        while page.download_bar.value() < live_percent and time.monotonic() < deadline:
             QApplication.instance().processEvents()
             time.sleep(0.005)
-        assert panel.busy
-        assert panel.download_bar.value() == live_percent
-        assert "接收模型文件" in panel.download_status.text()
-        assert "1.0 MiB" in panel.download_status.text()
+        assert page.busy
+        assert page.download_bar.value() == live_percent
+        assert "接收模型文件" in page.download_status.text()
+        assert "1.0 MiB" in page.download_status.text()
     finally:
         resume.set()
-        finish()
+        _finish_page(page)
 
-    details = panel.download_details.toPlainText()
+    details = page.download_details.toPlainText()
     archive = Path(paths.model_dir("resnet50", "int8")) / "model.zip"
     assert "HTTP 200" in details
     if truncate:
-        assert panel.download_bar.value() == live_percent
-        assert "下载失败" in panel.download_status.text()
-        assert panel.download_detail_toggle.isChecked()
+        assert page.download_bar.value() == live_percent
+        assert "下载失败" in page.download_status.text()
+        assert page.download_detail_toggle.isChecked()
         assert f"已接收 {CHUNK_SIZE:,} 字节，预期 {size:,} 字节" in details
         assert "响应在传完文件前中断" in details
         assert not archive.exists()
     else:
-        assert panel.download_bar.value() == 100
-        assert "下载并安装完成" in panel.download_status.text()
+        assert page.download_bar.value() == 100
+        assert "下载并安装完成" in page.download_status.text()
         assert "SHA-256 校验通过" in details
         assert archive.stat().st_size == size
 
 
 def test_model_download_shows_speed_estimate_and_marks_idle_transfer(test_data, qt_window, monkeypatch):
-    window, _ = qt_window
+    window, _finish = qt_window
     window.show_model_panel_page()
     panel = window.model_panel_page
+    panel.cloud_button.click()
+    page = window.cloud_download_page
     now = 0.0
-    monkeypatch.setattr("ui.model_panel.monotonic", lambda: now)
+    monkeypatch.setattr("ui.cloud_download_page.monotonic", lambda: now)
 
-    panel._show_download_progress(DownloadProgress("receive", 0, CHUNK_SIZE))
-    assert panel.download_rate_hint.text() == ""
+    page._show_download_progress(DownloadProgress("receive", 0, CHUNK_SIZE))
+    assert page.download_rate_hint.text() == ""
     now = 2.0
-    panel._show_download_progress(DownloadProgress("receive", 128 * 1024, CHUNK_SIZE))
-    assert panel.download_rate_hint.text() == "下载速度 64.0 KiB/s · 预计剩余 14 秒"
+    page._show_download_progress(DownloadProgress("receive", 128 * 1024, CHUNK_SIZE))
+    assert page.download_rate_hint.text() == "下载速度 64.0 KiB/s · 预计剩余 14 秒"
 
     now = 17.0
-    panel._refresh_download_rate()
-    assert panel.download_rate_hint.text() == "已连续 15 秒无新数据写入"
-    panel._show_download_progress(DownloadProgress("receive", 256 * 1024, CHUNK_SIZE))
-    assert panel.download_rate_hint.text() == ""
+    page._refresh_download_rate()
+    assert page.download_rate_hint.text() == "已连续 15 秒无新数据写入"
+    page._show_download_progress(DownloadProgress("receive", 256 * 1024, CHUNK_SIZE))
+    assert page.download_rate_hint.text() == ""
 
     now = 19.0
-    panel._show_download_progress(DownloadProgress("receive", 384 * 1024, None))
-    assert panel.download_rate_hint.text() == "下载速度 64.0 KiB/s"
-    panel._show_download_progress(DownloadProgress("resume", 384 * 1024, CHUNK_SIZE))
-    assert panel.download_rate_hint.text() == ""
+    page._show_download_progress(DownloadProgress("receive", 384 * 1024, None))
+    assert page.download_rate_hint.text() == "下载速度 64.0 KiB/s"
+    page._show_download_progress(DownloadProgress("resume", 384 * 1024, CHUNK_SIZE))
+    assert page.download_rate_hint.text() == ""
+    _finish_page(page)
 
 
 def test_whole_onnx_archive_uses_selected_precision_and_manifest_metadata(platform):
@@ -824,53 +816,3 @@ def test_whole_onnx_archive_uses_selected_precision_and_manifest_metadata(platfo
     assert (directory / "model.onnx").read_bytes() == MODEL
     assert json.loads((directory / "config.json").read_text(encoding="utf-8"))["input"] == entry["input"]
     assert get_engine().load("resnet50", "int8")["precision"] == "int8"
-
-
-def test_startup_loads_only_deployed_variant_and_allows_local_override(platform, monkeypatch, request):
-    bf16_url = platform.add_variant("bf16")
-    deployed_url = platform.add_variant("int8")
-    platform.deploy("int8")
-    monkeypatch.setenv("GT_EDGE_ALGORITHM_ID", ALGORITHM)
-    window, finish = request.getfixturevalue("qt_window")
-    assert window._current_page() is None
-    finish()
-    panel = window.model_panel_page
-    assert panel.engine.active["precision"] == "int8"
-    assert platform.downloaded == [deployed_url]
-    assert panel.table.item(2, 7).text() == "已部署"
-
-    panel.table.selectRow(1)
-    panel.download_button.click()
-    finish()
-    params = {"arch": "resnet50", "precision": "bf16"}
-    assert CommandHandler.execute("load_model", params)["success"] is True
-    assert panel.engine.active["precision"] == "bf16"
-    assert panel.table.item(2, 7).text() == "已部署"
-    assert load_cached_manifest()["deployed_model"]["precision"] == "int8"
-    assert platform.downloaded == [deployed_url, bf16_url]
-
-
-def test_startup_with_no_deployment_does_not_use_previously_deployed_model(platform, request):
-    _install()
-    platform.deploy(None)
-    window, finish = request.getfixturevalue("qt_window")
-    finish()
-    panel = window.model_panel_page
-    assert panel.engine.active is None
-    assert panel.table.rowCount() == 1
-    assert panel.table.item(0, 7).text() == "—"
-    assert panel.precision_selector.currentData() == ("resnet50", "fp32")
-    assert not panel.precision_selector.isEnabled()
-    assert panel.message.text() == "云端未部署任何边缘版本"
-    assert platform.downloaded == [DOWNLOAD]
-
-
-def test_startup_uses_verified_cached_deployment_when_offline(platform, request):
-    _install()
-    platform.stop()
-    window, finish = request.getfixturevalue("qt_window")
-    finish()
-    panel = window.model_panel_page
-    assert panel.engine.active["precision"] == "fp32"
-    assert "缓存" in panel.message.text()
-    assert platform.downloaded == [DOWNLOAD]

@@ -12,7 +12,6 @@ from ui.theme import ThemeManager, THEMES
 def _disable_background_services(monkeypatch):
     monkeypatch.setattr(main_window_mod, "init_data_sensor", lambda **kwargs: None)
     monkeypatch.setattr(MainWindow, "_auto_start_mqtt", lambda self: None)
-    monkeypatch.setattr(MainWindow, "_start_edge_deployment", lambda self: None)
     monkeypatch.setattr(ModelPanel, "AUTO_REFRESH", False)
     monkeypatch.setattr(CollectionMonitorPage, "AUTO_FETCH_CLOUD", False)
 

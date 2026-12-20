@@ -92,7 +92,6 @@ class MainWindow(QWidget):
         self.setWindowTitle(config.APP_DISPLAY_NAME)
         self.setMinimumSize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
         self.resize(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
-        self._start_edge_deployment()
 
     def _configure_window_flags(self) -> None:
         flags = (
@@ -530,19 +529,13 @@ class MainWindow(QWidget):
         self.stack.addWidget(page)
         self.stack.setCurrentWidget(page)
 
-    def _get_model_panel(self):
-        if "algorithms" not in self.nav_pages:
-            page = self._create_page("algorithms")
-            self.nav_pages["algorithms"] = page
-            self.stack.addWidget(page)
-        return self.nav_pages["algorithms"]
-
-    def _start_edge_deployment(self) -> None:
-        from inference.manifest import load_cached_manifest
-        cached = load_cached_manifest()
-        algorithm_id = config.edge_algorithm_id() or cached.get("algorithm_id")
-        if algorithm_id:
-            self._get_model_panel().start_deployment(algorithm_id)
+    def show_cloud_download_page(self, return_to: str = "algorithms") -> None:
+        from ui.cloud_download_page import CloudDownloadPage
+        page = CloudDownloadPage(self, return_to=return_to)
+        self.cloud_download_page = page
+        self.stack.addWidget(page)
+        self.stack.setCurrentWidget(page)
+        page.on_enter()
 
     # -----------------------------------------------------------------
     # Windows 风格无边框边缘缩放与窗口状态联动

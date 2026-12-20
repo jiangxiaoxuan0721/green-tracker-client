@@ -140,15 +140,6 @@ class InferenceEngine:
     def load(self, arch: str, precision: str, backend: str | None = "cpu") -> dict:
         return self._load(arch, precision, backend, None)
 
-    def load_startup_model(self, arch: str, precision: str) -> dict | None:
-        """首次启动时加载默认模型，尊重期间已完成的显式加载或卸载。"""
-        started = time.perf_counter()
-        with self._loading:
-            with self._state:
-                if self._model is not None or self._revision:
-                    return None
-            return self._load_locked(arch, precision, None, started, 0, None)
-
     def load_with_timeout(self, arch: str, precision: str, backend: str | None,
                           timeout: float = 30.0, *,
                           prepare: Callable[[Callable[[], float]], None] | None = None) -> dict:
