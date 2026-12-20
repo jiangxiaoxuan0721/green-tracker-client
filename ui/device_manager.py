@@ -582,6 +582,12 @@ class DeviceManagerPage(QWidget):
         # 创建任务选择对话框
         dialog = QDialog(self)
         dialog.setWindowTitle(f"切换任务 - {ip}")
+        dialog.setWindowFlags(
+            Qt.WindowType.Dialog
+            | Qt.WindowType.CustomizeWindowHint
+            | Qt.WindowType.WindowTitleHint
+            | Qt.WindowType.WindowCloseButtonHint  # 不提供最小化，避免模态卡死
+        )
         dialog.setModal(True)
         dialog.setMinimumWidth(400)
 
@@ -612,24 +618,29 @@ class DeviceManagerPage(QWidget):
         combo.setStyleSheet(f"""
             QComboBox {{
                 font-size: 14px;
-                background-color: white;
+                background-color: {COLORS['card']};
                 color: {COLORS['text_primary']};
                 border: 2px solid {COLORS['border']};
-                border-radius: 4px;
+                border-radius: 6px;
                 padding: 6px 10px;
             }}
             QComboBox:hover {{
+                border-color: {COLORS['accent']};
+            }}
+            QComboBox:focus {{
                 border-color: {COLORS['accent']};
             }}
             QComboBox::drop-down {{
                 border: none;
             }}
             QComboBox QAbstractItemView {{
-                background-color: white;
+                background-color: {COLORS['card']};
                 color: {COLORS['text_primary']};
-                border: 2px solid {COLORS['border']};
+                border: 1px solid {COLORS['border']};
+                border-radius: 6px;
+                outline: 0;
                 selection-background-color: {COLORS['accent']};
-                selection-color: white;
+                selection-color: {COLORS['text_on_accent']};
                 font-size: 14px;
             }}
         """)

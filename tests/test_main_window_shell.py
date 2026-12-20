@@ -183,9 +183,9 @@ def test_modal_messagebox_dismissed_on_other_window_activation(qapp):
     from PyQt6.QtWidgets import QMessageBox, QWidget
     from PyQt6 import sip
 
-    from ui.main_window import ModalMessageBoxDismissFilter
+    from ui.main_window import ModalDialogGuardFilter
 
-    dismiss_filter = ModalMessageBoxDismissFilter()
+    dismiss_filter = ModalDialogGuardFilter()
     qapp.installEventFilter(dismiss_filter)
     try:
         box = QMessageBox()
@@ -206,6 +206,27 @@ def test_modal_messagebox_dismissed_on_other_window_activation(qapp):
         qapp.sendEvent(box2, QEvent(QEvent.Type.WindowActivate))
         assert box2.isVisible()
         box2.close()
+    finally:
+        qapp.removeEventFilter(dismiss_filter)
+
+
+def test_modal_dialog_cannot_minimize(qapp):
+    """模态弹窗最小化时被立即恢复，避免主窗口失去焦点且找不到弹窗。"""
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+
+    from ui.main_window import ModalDialogGuardFilter
+
+    dismiss_filter = ModalDialogGuardFilter()
+    qapp.installEventFilter(dismiss_filter)
+    try:
+        box = QMessageBox()
+        box.setWindowModality(Qt.WindowModality.ApplicationModal)
+        box.show()
+        QApplication.setActiveWindow(box)
+        box.setWindowState(Qt.WindowState.WindowMinimized)
+        qapp.processEvents()
+        assert not (box.windowState() & Qt.WindowState.WindowMinimized)
+        box.close()
     finally:
         qapp.removeEventFilter(dismiss_filter)
 

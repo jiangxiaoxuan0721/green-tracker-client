@@ -17,30 +17,39 @@ from ui.title_bar import TitleBar
 from ui.window_effects import apply_window_backdrop, supports_translucent_window
 
 
-class ModalMessageBoxDismissFilter(QObject):
-    """主窗口被模态 QMessageBox 卡住时，点击主窗口直接销毁该弹窗。
+class ModalDialogGuardFilter(QObject):
+    """模态弹窗守护：点击主窗口销毁 QMessageBox，禁止模态弹窗最小化。
 
-    模态 QMessageBox 会阻塞主界面输入：点击主页只会把它拉到最前却无法
-    操作。这里监听窗口激活：当活动窗口不是弹窗自身（即用户点击了主
-    界面）时，关闭并销毁活动中 QMessageBox，界面立即恢复可用。
+    - 模态 QMessageBox 会阻塞主界面输入：点击主页只会把它拉到最前却无法
+      操作。这里监听窗口激活：当活动窗口不是弹窗自身（即用户点击了主
+      界面）时，关闭并销毁活动中 QMessageBox，界面立即恢复可用。
+    - 模态弹窗被最小化后会同时失去焦点（Windows 原生行为）：主窗口被模
+      态挡住无法激活，弹窗又缩进任务栏，应用陷入不可操作状态。这里在
+      模态弹窗收到最小化状态时立即恢复，等效于禁用其最小化按钮。
     """
 
     def eventFilter(self, obj, event):
-        if event.type() == QEvent.Type.WindowActivate and isinstance(obj, QWidget):
+        event_type = event.type()
+        if event_type == QEvent.Type.WindowActivate and isinstance(obj, QWidget):
             modal = QApplication.activeModalWidget()
             if isinstance(modal, QMessageBox) and obj.window() is not modal.window():
                 modal.close()
                 modal.deleteLater()
+        elif event_type == QEvent.Type.WindowStateChange and isinstance(obj, QWidget):
+            window = obj.window()
+            if QApplication.activeModalWidget() is window and \
+                    window.windowState() & Qt.WindowState.WindowMinimized:
+                window.setWindowState(Qt.WindowState.WindowNoState)
         return False
 
 
-_modal_message_box_dismiss_filter: ModalMessageBoxDismissFilter | None = None
+_modal_message_box_dismiss_filter: ModalDialogGuardFilter | None = None
 
 
 def _install_modal_message_box_dismiss_filter() -> None:
     global _modal_message_box_dismiss_filter
     if _modal_message_box_dismiss_filter is None:
-        _modal_message_box_dismiss_filter = ModalMessageBoxDismissFilter()
+        _modal_message_box_dismiss_filter = ModalDialogGuardFilter()
         QApplication.instance().installEventFilter(_modal_message_box_dismiss_filter)
 
 
