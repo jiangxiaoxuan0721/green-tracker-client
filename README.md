@@ -81,7 +81,7 @@ gtclient/
     ├── device_manager.py     # 设备管理页面（TCP 探测 + 心跳刷新）
     ├── device_assign.py      # 设备分配页面（扫描后自动刷新）
     ├── collection_monitor.py # 任务监控页面
-    ├── upload_window.py      # 单次上传页面
+    ├── local_data_page.py    # 本地数据页面（浏览/编辑/单条上传）
     ├── batch_upload.py       # 批量上传页面
     └── mqtt_panel.py         # MQTT 控制台面板（左：信息/命令/日志，右：命令调试）
 ```

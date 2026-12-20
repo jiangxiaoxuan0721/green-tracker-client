@@ -21,7 +21,7 @@ NAV_ITEMS = [
     ("tasks", "任务"),
     ("units", "执行单元"),
     ("algorithms", "算法"),
-    ("upload", "上传"),
+    ("upload", "本地数据"),
     ("batch_upload", "批量上传"),
     ("mqtt", "MQTT"),
     ("config", "配置"),
@@ -424,8 +424,9 @@ class MainWindow(QWidget):
             self.model_panel_page = ModelPanel(self)
             return self.model_panel_page
         if name == "upload":
-            from ui.upload_window import UploadPage
-            return UploadPage({}, self)
+            from ui.local_data_page import LocalDataPage
+            self.local_data_page = LocalDataPage(self)
+            return self.local_data_page
         if name == "batch_upload":
             from ui.batch_upload import BatchUploadEntryPage
             self.batch_upload_entry_page = BatchUploadEntryPage(self)
@@ -509,12 +510,6 @@ class MainWindow(QWidget):
 
     def show_model_panel_page(self) -> None:
         self.show_page("algorithms")
-
-    def show_upload_page(self, task: dict) -> None:
-        from ui.upload_window import UploadPage
-        page = UploadPage(task, self)
-        self.stack.addWidget(page)
-        self.stack.setCurrentWidget(page)
 
     def show_batch_upload_page(self, task: dict) -> None:
         from ui.batch_upload import BatchUploadPage

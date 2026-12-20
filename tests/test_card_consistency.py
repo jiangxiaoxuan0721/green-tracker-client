@@ -22,7 +22,7 @@ from ui.theme import (
     responsive_card_columns,
     tokens,
 )
-from ui.upload_window import UploadPage
+from ui.local_data_page import LocalDataPage
 
 
 def _margins_tuple(widget) -> tuple[int, int, int, int]:
@@ -101,16 +101,14 @@ def test_env_mqtt_and_upload_cards_share_padding_and_radius(qapp, tmp_path, monk
         mqtt_panel._status_poll_timer.stop()
         mqtt_panel.deleteLater()
 
-    upload_page = UploadPage({}, None)
-    upload_cards = [
-        f for f in upload_page.findChildren(QFrame)
-        if f.objectName() in ("uploadFormCard", "uploadLogCard")
+    local_page = LocalDataPage(None)
+    local_cards = [
+        f for f in local_page.findChildren(QFrame)
+        if f.objectName() in ("localNumericCard", "localImageCard")
     ]
-    assert len(upload_cards) == 2
-    for card in upload_cards:
+    assert len(local_cards) == 2
+    for card in local_cards:
         assert _margins_tuple(card) == CARD_PADDING
-        assert card.minimumWidth() == FORM_CARD_MIN_WIDTH
-        assert card.maximumWidth() == FORM_CARD_MAX_WIDTH
         assert f"border-radius: {CARD_RADIUS}px;" in card.styleSheet()
         assert "border: 1px solid" in card.styleSheet()
 
