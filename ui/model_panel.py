@@ -251,6 +251,7 @@ class ModelPanel(QWidget):
         self.cards.clear()
 
         loaded = {tuple(item["key"]) for item in self.engine.loaded_models()}
+        algorithm_name = self.manifest.get("name") if self._matches_algorithm() else None
         entries = sorted(self.local.items(), key=lambda item: (item[0][0], item[0][1]))
         self.empty_state.setVisible(not entries)
         if not entries:
@@ -261,13 +262,13 @@ class ModelPanel(QWidget):
             grid.addWidget(self.empty_state, 0, 0, 1, cols)
             return
         for key, entry in entries:
-            card = self._create_model_card(key, entry, key in loaded, t)
+            card = self._create_model_card(key, entry, key in loaded, t, algorithm_name)
             self.cards[key] = card
         self._grid_cols = reflow_card_grid(
             grid, list(self.cards.values()), self._available_grid_width()
         )
 
-    def _create_model_card(self, key, entry, is_loaded, t):
+    def _create_model_card(self, key, entry, is_loaded, t, algorithm_name=None):
         card = QFrame()
         card.setFrameStyle(QFrame.Shape.NoFrame)
         apply_card_bounds(card)
@@ -281,7 +282,9 @@ class ModelPanel(QWidget):
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(8)
-        title = ElidedLabel(f"{key[0]} / {key[1].upper()}")
+        title_text = (f"{algorithm_name} · {key[0]}/{key[1].upper()}"
+                      if algorithm_name else f"{key[0]} / {key[1].upper()}")
+        title = ElidedLabel(title_text)
         title.setObjectName("cardTitle")
         title.setStyleSheet(card_title_style())
         title_row.addWidget(title, 1)

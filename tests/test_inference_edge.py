@@ -60,8 +60,8 @@ def model_config():
 @pytest.fixture
 def platform(test_data, model_config, monkeypatch):
     updated = "2026-12-06T01:00:00Z"
-    manifest = {"schema_version": "1.0", "algorithm_id": ALGORITHM, "models": [],
-                "updated_at": updated, "deployed_model": None}
+    manifest = {"schema_version": "1.0", "algorithm_id": ALGORITHM, "name": "水稻识别",
+                "models": [], "updated_at": updated, "deployed_model": None}
     state = SimpleNamespace(manifest=manifest, downloaded=[], image_count=0, reports=[],
                             envelope=False, fail_report=False, server=None, thread=None, port=0,
                             write_package=None, serve_package=None)
@@ -649,6 +649,9 @@ def test_local_cards_show_installed_state_and_load_on_click(platform, qt_window)
 
     key = ("resnet50", "fp32")
     assert key in panel.cards
+    title_texts = [b.text() for b in panel.cards[key].findChildren(QLabel)
+                   if b.objectName() == "cardTitle"]
+    assert title_texts and "水稻识别" in title_texts[0]
     badge_texts = [b.text() for b in panel.cards[key].findChildren(QLabel)]
     assert "已安装" in badge_texts
 

@@ -275,6 +275,9 @@ class CloudDownloadPage(QWidget):
                 return "平台清单版本不受支持"
             self.manifest = manifest
             self._fill_precision_rows()
+            name = manifest.get("name")
+            if name:
+                self.catalog_hint.setText(f"已选择：{name}（{manifest['algorithm_id']}）")
             return "清单已刷新"
 
         self._start(lambda: fetch_manifest(algorithm_id), "正在获取清单…", use_manifest)
