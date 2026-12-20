@@ -780,6 +780,8 @@ def test_model_download_shows_speed_estimate_and_marks_idle_transfer(test_data, 
     window, _finish = qt_window
     window.show_model_panel_page()
     panel = window.model_panel_page
+    from ui.cloud_download_page import CloudDownloadPage
+    monkeypatch.setattr(CloudDownloadPage, "AUTO_REFRESH", False)
     panel.cloud_button.click()
     page = window.cloud_download_page
     now = 0.0
