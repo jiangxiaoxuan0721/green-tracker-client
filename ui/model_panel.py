@@ -30,10 +30,6 @@ from ui.theme import (
 )
 
 
-def _display(value, format_spec=".1f", suffix="") -> str:
-    return "—" if value is None else f"{value:{format_spec}}{suffix}"
-
-
 def _format_bytes(size: int) -> str:
     for divisor, unit in ((1024 ** 3, "GiB"), (1024 ** 2, "MiB"), (1024, "KiB")):
         if size >= divisor:
@@ -148,13 +144,28 @@ class ModelPanel(QWidget):
 
         self._build_empty_state()
 
+        # 底部状态徽章条：空闲（无已加载模型且无推理记录）时整条隐藏
+        self.status_strip = QWidget()
+        self.status_strip.setObjectName("modelStatusStrip")
+        self.status_strip.setStyleSheet("QWidget#modelStatusStrip { background: transparent; }")
+        status_row = QHBoxLayout(self.status_strip)
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.setSpacing(8)
+        self.status_chips: list[QLabel] = []
+        for _ in range(6):
+            chip = QLabel()
+            chip.setTextFormat(Qt.TextFormat.PlainText)
+            self.status_chips.append(chip)
+            status_row.addWidget(chip)
+        status_row.addStretch()
+        self.status_strip.hide()
+        layout.addWidget(self.status_strip)
+
         self.message = QLabel()
-        self.status = QLabel()
-        for label in (self.message, self.status):
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            label.setWordWrap(True)
-            label.setStyleSheet(f"color: {t.text_muted}; font-size: 12px;")
-            layout.addWidget(label)
+        self.message.setTextFormat(Qt.TextFormat.PlainText)
+        self.message.setWordWrap(True)
+        self.message.setStyleSheet(f"color: {t.text_muted}; font-size: 12px;")
+        layout.addWidget(self.message)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh_status)
@@ -407,18 +418,27 @@ class ModelPanel(QWidget):
         load = self.engine.load_info
         stats = self.engine.stats()
         current, _ = rss_snapshot()
-        active = f"{load['arch']}/{load['precision']}（{load['backend']}）" if load else "未加载"
         last = stats["last"]
-        last_result = f"{last['image']} · {last['label']} · {last['confidence']:.1%}" if last else "—"
-        if last and self.engine.last_alert:
-            last_result += " · 已触发告警"
-        self.status.setText(
-            f"当前模型：{active}   加载：{_display(load['load_ms'] if load else None, suffix=' ms')}   "
-            f"进程内存：{_display(current, suffix=' MiB')}\n"
-            f"推理：{stats['total']} 次   平均延迟：{stats['mean_latency_ms']:.1f} ms   "
-            f"告警：{stats['alert_count']} 次\n最近结果：{last_result}"
+        last_result = (
+            f"最近结果 {last['image']} · {last['label']} · {last['confidence']:.1%}"
+            if last else "最近结果 —"
         )
-        self._update_controls()
+        visible = load is not None or stats["total"] > 0
+        self.status_strip.setVisible(visible)
+        if not visible:
+            return
+        chips = [
+            (f"当前模型 {load['arch']}/{load['precision'].upper()}（{load['backend']}）"
+             if load else "当前模型 未加载", "success" if load else "muted"),
+            (f"推理 {stats['total']} 次", "muted"),
+            (f"平均延迟 {stats['mean_latency_ms']:.1f} ms", "muted"),
+            (f"告警 {stats['alert_count']} 次", "danger" if stats["alert_count"] else "muted"),
+            (last_result, "muted"),
+            (f"内存 {current:.0f} MiB", "muted"),
+        ]
+        for chip, (text, tone) in zip(self.status_chips, chips):
+            chip.setText(text)
+            chip.setStyleSheet(badge_style(tone))
 
     def _open_annotation_dialog(self):
         from ui.annotation_dialog import AnnotationDialog
