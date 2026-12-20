@@ -2,6 +2,11 @@
 # 后面的 ui / api / device 模块才能读到正确的 API_BASE_URL、SECRET_KEY 等。
 import config  # noqa: F401
 
+# 原生崩溃（如段错误）时打印 Python 调用栈，便于定位 Qt 平台相关问题
+import faulthandler
+
+faulthandler.enable()
+
 from ui.main_window import MainWindow
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QStyleFactory

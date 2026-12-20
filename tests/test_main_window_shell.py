@@ -195,8 +195,10 @@ def test_modal_messagebox_dismissed_on_other_window_activation(qapp):
         main_window.show()
 
         qapp.sendEvent(main_window, QEvent(QEvent.Type.WindowActivate))
+        qapp.processEvents()  # 销毁动作延迟到下一轮事件循环
         assert not box.isVisible()  # 弹窗立即关闭
-        qapp.processEvents()
+        # 冲刷延迟删除队列（DeferredDelete 不随 processEvents 处理）
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         assert sip.isdeleted(box)  # 对象已被销毁
 
         # 激活弹窗自身不触发销毁

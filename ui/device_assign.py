@@ -271,7 +271,9 @@ class DeviceAssignPage(QWidget):
         # 清空表格以断开所有旧的信号连接
         self.device_table.clearContents()
         self.device_table.setRowCount(len(all_devices))
-        self.selected_devices = assigned_ips
+        # 已分配单元默认选中；保留用户手动勾选且仍在列表中的单元
+        still_listed = {d.ip for d in all_devices}
+        self.selected_devices = assigned_ips | (self.selected_devices & still_listed)
 
         for row, device in enumerate(all_devices):
             # 选择框
@@ -294,11 +296,14 @@ class DeviceAssignPage(QWidget):
             status_item = QTableWidgetItem()
             if device.ip in assigned_ips:
                 status_item.setText("已分配")
-                status_item.setBackground(Qt.GlobalColor.blue if hasattr(Qt.GlobalColor, 'blue') else Qt.GlobalColor(0x0000FF))
+                status_item.setBackground(QColor(COLORS['accent']))
+                status_item.setForeground(QColor(COLORS['text_on_accent']))
             elif device.status == DeviceStatus.IDLE:
                 status_item.setText("空闲")
-                status_item.setBackground(Qt.GlobalColor.green if hasattr(Qt.GlobalColor, 'green') else Qt.GlobalColor(0x00FF00))
-            status_item.setForeground(Qt.GlobalColor.white)
+                status_item.setBackground(QColor(COLORS['success']))
+                status_item.setForeground(QColor(COLORS['text_on_accent']))
+            else:
+                status_item.setForeground(QColor(COLORS['text_primary']))
             self.device_table.setItem(row, 3, status_item)
             
             # 分配任务

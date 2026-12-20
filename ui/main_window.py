@@ -33,14 +33,23 @@ class ModalDialogGuardFilter(QObject):
         if event_type == QEvent.Type.WindowActivate and isinstance(obj, QWidget):
             modal = QApplication.activeModalWidget()
             if isinstance(modal, QMessageBox) and obj.window() is not modal.window():
-                modal.close()
-                modal.deleteLater()
+                # 延迟到下一轮事件循环销毁：不在原生激活事件的投递过程中
+                # 直接关闭 exec() 中的对话框，规避个别平台的段错误。
+                QTimer.singleShot(0, lambda: self._dismiss_box(modal))
         elif event_type == QEvent.Type.WindowStateChange and isinstance(obj, QWidget):
             window = obj.window()
             if QApplication.activeModalWidget() is window and \
                     window.windowState() & Qt.WindowState.WindowMinimized:
                 window.setWindowState(Qt.WindowState.WindowNoState)
         return False
+
+    @staticmethod
+    def _dismiss_box(box) -> None:
+        try:
+            box.close()
+            box.deleteLater()
+        except RuntimeError:
+            pass  # 包装的 C++ 对象已随 exec() 返回被销毁
 
 
 _modal_message_box_dismiss_filter: ModalDialogGuardFilter | None = None
