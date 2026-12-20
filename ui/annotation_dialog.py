@@ -4,7 +4,7 @@ import os
 
 from PyQt6.QtCore import QThread, pyqtSignal, Qt
 from PyQt6.QtWidgets import (
-    QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
+    QDialog, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
     QMessageBox, QPushButton, QInputDialog, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
@@ -14,7 +14,7 @@ from inference.pipeline import (
     annotation_state, read_annotation, save_algorithm_annotation, save_manual_annotation,
 )
 from storage import paths
-from ui.theme import tokens
+from ui.theme import ComboBox, tokens
 
 _STATE_TEXT = {
     "missing": "未标注", "local": "本地已标注", "pending": "待上报",
@@ -84,11 +84,11 @@ class AnnotationDialog(QDialog):
 
         selector_row = QHBoxLayout()
         selector_row.addWidget(QLabel("会话:"))
-        self.session_selector = QComboBox()
+        self.session_selector = ComboBox()
         for name in self._sessions():
             self.session_selector.addItem(name)
         selector_row.addWidget(self.session_selector, 1)
-        self.model_selector = QComboBox()
+        self.model_selector = ComboBox()
         self._reload_models()
         selector_row.addWidget(QLabel("模型:"))
         selector_row.addWidget(self.model_selector, 1)

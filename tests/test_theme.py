@@ -58,3 +58,15 @@ def test_qss_keeps_labels_transparent_and_tooltips_high_contrast():
         assert f"background-color: {theme.surface};" in style
         assert f"color: {theme.text};" in style
         assert "QToolTip" in style
+
+
+def test_combo_popup_container_is_frameless(qapp):
+    """弹出容器必须无边框且半透明，否则圆角列表外露原生方形窗框。"""
+    from PyQt6.QtCore import Qt
+
+    combo = theme_mod.ComboBox()
+    container = combo.view().window()
+    flags = container.windowFlags()
+    assert flags & Qt.WindowType.FramelessWindowHint
+    assert flags & Qt.WindowType.Popup
+    assert container.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)

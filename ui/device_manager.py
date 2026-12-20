@@ -6,7 +6,7 @@ import threading
 from typing import Optional
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QLabel, QTableWidget, QTableWidgetItem,
-                               QHeaderView, QMessageBox, QProgressBar, QComboBox,
+                               QHeaderView, QMessageBox, QProgressBar,
                                QDialog, QDialogButtonBox, QScrollArea, QFrame, QGridLayout)
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPalette
@@ -18,6 +18,7 @@ from ui.theme import (
     CARD_HEIGHT,
     CARD_PADDING,
     CARD_SPACING,
+    ComboBox,
     ElidedLabel,
     LEGACY_COLORS as COLORS,
     PAGE_MARGINS,
@@ -606,7 +607,7 @@ class DeviceManagerPage(QWidget):
         layout.addWidget(prompt_label)
 
         # 任务下拉框
-        combo = QComboBox()
+        combo = ComboBox()
         combo.setFixedHeight(38)
         combo.setStyleSheet(f"""
             QComboBox {{

@@ -7,7 +7,7 @@ from time import monotonic
 
 from PyQt6.QtCore import QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QListView, QPlainTextEdit,
+    QFrame, QHBoxLayout, QLabel, QListView, QPlainTextEdit,
     QProgressBar, QPushButton, QStyledItemDelegate, QToolButton, QVBoxLayout,
     QWidget,
 )
@@ -27,6 +27,7 @@ from ui.theme import (
     card_title_style,
     page_title_style,
     tokens,
+    ComboBox,
 )
 from ui.model_panel import ModelOperation, _format_bytes, _format_duration
 
@@ -47,8 +48,8 @@ _DOWNLOAD_RATE_WINDOW = 10.0
 _DOWNLOAD_IDLE_THRESHOLD = 10.0
 
 
-def _model_selector(accessible_name: str) -> QComboBox:
-    selector = QComboBox()
+def _model_selector(accessible_name: str) -> ComboBox:
+    selector = ComboBox()
     selector.setAccessibleName(accessible_name)
     view = QListView(selector)
     selector.setView(view)

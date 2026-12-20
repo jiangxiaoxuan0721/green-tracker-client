@@ -15,7 +15,7 @@ from PIL import Image
 from PyQt6.QtCore import QSize, Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QIcon, QPixmap
 from PyQt6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
+    QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
     QListWidget, QListWidgetItem, QMessageBox, QPushButton, QTableWidget,
     QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
@@ -44,6 +44,7 @@ from ui.theme import (
     card_style,
     card_title_style,
     page_title_style,
+    ComboBox,
 )
 
 _CSV_FIELDNAMES = ["timestamp", "sensor_id", "data_type", "value", "unit", "is_uploaded"]
@@ -206,7 +207,7 @@ class LocalDataPage(QWidget):
         selector_label.setObjectName("cardMeta")
         selector_label.setStyleSheet(card_meta_style())
         selector_row.addWidget(selector_label)
-        self.session_selector = QComboBox()
+        self.session_selector = ComboBox()
         self.session_selector.setFixedHeight(34)
         self.session_selector.currentIndexChanged.connect(self._on_session_changed)
         selector_row.addWidget(self.session_selector, 1)

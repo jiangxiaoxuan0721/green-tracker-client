@@ -18,7 +18,7 @@ from datetime import datetime
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QTextEdit, QLineEdit, QComboBox, QTabWidget,
+    QTextEdit, QLineEdit, QTabWidget,
     QSplitter, QFrame, QListWidgetItem, QListWidget, QSizePolicy,
 )
 from PyQt6.QtCore import Qt, QTimer
@@ -32,7 +32,7 @@ from mqtt.manager import MQTTService
 # 样式常量
 # ============================================================
 
-from ui.theme import ElidedLabel, LEGACY_COLORS as C
+from ui.theme import ComboBox, ElidedLabel, LEGACY_COLORS as C
 
 def _panel_style() -> str:
     """根据当前主题 token 生成面板样式（主题切换后重新生成，避免颜色被固化）。"""
@@ -579,7 +579,7 @@ class MqttPanel(QWidget):
         cmd_label = QLabel("命令:")
         cmd_label.setObjectName("fieldLabel")
         sel_row.addWidget(cmd_label)
-        self.combo_command = QComboBox()
+        self.combo_command = ComboBox()
         self.combo_command.setEditable(True)
         self.combo_command.setPlaceholderText("输入或选择命令...")
         self.combo_command.setMinimumHeight(34)

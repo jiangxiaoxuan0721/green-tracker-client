@@ -9,7 +9,7 @@ from pathlib import Path
 from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QObject, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFontMetrics
-from PyQt6.QtWidgets import QLabel, QSizePolicy
+from PyQt6.QtWidgets import QComboBox, QLabel, QSizePolicy
 
 from config import config_dir
 
@@ -279,6 +279,34 @@ def apply(app) -> None:
     except Exception:
         pass
     app.setStyleSheet(qss())
+
+
+class ComboBox(QComboBox):
+    """统一下拉框：弹出列表容器去原生窗框，避免圆角列表外露方形边缘。
+
+    QSS 将 `QComboBox QAbstractItemView` 画成圆角，但弹出容器本身仍是
+    带窗框的不透明矩形窗口，圆角外会露出一圈方形边缘。这里把容器改成
+    无边框 + 半透明背景，由圆角列表自身铺满整个弹出窗口。
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._polish_popup()
+
+    def showPopup(self) -> None:
+        self._polish_popup()
+        super().showPopup()
+
+    def _polish_popup(self) -> None:
+        container = self.view().window()
+        if container.windowFlags() & Qt.WindowType.FramelessWindowHint:
+            return
+        container.setWindowFlags(
+            Qt.WindowType.Popup
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint
+        )
+        container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
 
 # ============================================================
