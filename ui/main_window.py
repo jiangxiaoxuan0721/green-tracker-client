@@ -441,6 +441,13 @@ class MainWindow(QWidget):
             self.stack.removeWidget(page)
             page.deleteLater()
         self.nav_pages.clear()
+        # 二级页面（分配执行单元等）不随导航重建，通过 refresh_theme
+        # 钩子按新主题重新生成局部样式，避免旧主题色值残留。
+        for index in range(self.stack.count()):
+            widget = self.stack.widget(index)
+            refresh = getattr(widget, "refresh_theme", None)
+            if callable(refresh):
+                refresh()
         self._refresh_theme(name)
         if current:
             self.show_page(current)

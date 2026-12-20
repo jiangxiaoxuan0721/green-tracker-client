@@ -59,16 +59,14 @@ class DeviceAssignPage(QWidget):
     
     def init_ui(self):
         self.setObjectName("deviceAssignPage")
-        self.setStyleSheet("QWidget#deviceAssignPage { background: transparent; }")
         layout = QVBoxLayout()
         layout.setContentsMargins(20, 20, 20, 20)
 
         # 标题栏
         title_layout = QHBoxLayout()
 
-        page_title = QLabel(f"分配执行单元 - {self.session_name}")
-        page_title.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {COLORS['text_primary']};")
-        title_layout.addWidget(page_title)
+        self.page_title = QLabel(f"分配执行单元 - {self.session_name}")
+        title_layout.addWidget(self.page_title)
 
         title_layout.addStretch()
 
@@ -76,47 +74,23 @@ class DeviceAssignPage(QWidget):
 
         # 操作按钮栏
         btn_bar = QHBoxLayout()
-        
+
         self.btn_scan = QPushButton("扫描执行单元")
         self.btn_scan.setFixedHeight(36)
         self.btn_scan.setMinimumWidth(100)
-        self.btn_scan.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: {COLORS['accent']};
-                color: white;
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['accent']}; }}
-            QPushButton:disabled {{ background-color: {COLORS['border']}; }}
-        """)
         self.btn_scan.clicked.connect(self.start_scan)
         btn_bar.addWidget(self.btn_scan)
-        
+
         self.btn_refresh = QPushButton("刷新")
         self.btn_refresh.setFixedHeight(36)
         self.btn_refresh.setMinimumWidth(100)
-        self.btn_refresh.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: {COLORS['card']};
-                color: {COLORS['text_primary']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['bg']}; }}
-        """)
         self.btn_refresh.clicked.connect(self.refresh_devices)
         btn_bar.addWidget(self.btn_refresh)
-        
+
         btn_bar.addStretch()
-        
+
         # 已分配统计
         self.assigned_label = QLabel("已分配执行单元: 0")
-        self.assigned_label.setStyleSheet(f"font-size: 14px; color: {COLORS['text_secondary']};")
         btn_bar.addWidget(self.assigned_label)
 
         layout.addLayout(btn_bar)
@@ -128,10 +102,72 @@ class DeviceAssignPage(QWidget):
         self.device_table.setHorizontalHeaderLabels([
             "选择", "标识", "单元类型", "状态", "分配任务"
         ])
-        
+
         header = self.device_table.horizontalHeader()
         header.setStretchLastSection(True) # type: ignore
         header.setMinimumHeight(40) # type: ignore
+
+        self.device_table.setAlternatingRowColors(True)
+
+        layout.addWidget(self.device_table)
+
+        # 确认按钮
+        confirm_layout = QHBoxLayout()
+        confirm_layout.addStretch()
+
+        self.btn_confirm = QPushButton("确认分配")
+        self.btn_confirm.setFixedHeight(40)
+        self.btn_confirm.setMinimumWidth(120)
+        self.btn_confirm.clicked.connect(self.confirm_assignment)
+        confirm_layout.addWidget(self.btn_confirm)
+
+        layout.addLayout(confirm_layout)
+        self.setLayout(layout)
+        self._apply_styles()
+
+    def _apply_styles(self):
+        """按当前主题 token 生成全部局部样式（主题切换时可重复调用）。"""
+        self.setStyleSheet("QWidget#deviceAssignPage { background: transparent; }")
+        self.page_title.setStyleSheet(
+            f"font-size: 20px; font-weight: 600; color: {COLORS['text_primary']};")
+        self.assigned_label.setStyleSheet(
+            f"font-size: 14px; color: {COLORS['text_secondary']};")
+        self.btn_scan.setStyleSheet(f"""
+            QPushButton {{
+                font-size: 14px;
+                padding: 8px 16px;
+                background-color: {COLORS['accent']};
+                color: {COLORS['text_on_accent']};
+                border: 2px solid {COLORS['accent']};
+                border-radius: 4px;
+            }}
+            QPushButton:hover {{ background-color: {COLORS['accent_hover']}; }}
+            QPushButton:disabled {{ background-color: {COLORS['border']}; }}
+        """)
+        self.btn_refresh.setStyleSheet(f"""
+            QPushButton {{
+                font-size: 14px;
+                padding: 8px 16px;
+                background-color: {COLORS['card']};
+                color: {COLORS['text_primary']};
+                border: 2px solid {COLORS['border']};
+                border-radius: 4px;
+            }}
+            QPushButton:hover {{ background-color: {COLORS['bg']}; border-color: {COLORS['accent']}; }}
+        """)
+        self.btn_confirm.setStyleSheet(f"""
+            QPushButton {{
+                font-size: 14px;
+                font-weight: 600;
+                padding: 10px 24px;
+                background-color: {COLORS['success']};
+                color: {COLORS['text_on_accent']};
+                border: 2px solid {COLORS['success']};
+                border-radius: 4px;
+            }}
+            QPushButton:hover {{ background-color: {COLORS['success']}; }}
+        """)
+        header = self.device_table.horizontalHeader()
         header.setStyleSheet( # type: ignore
             f"""QHeaderView::section {{
                 background-color: {COLORS['card']};
@@ -142,14 +178,14 @@ class DeviceAssignPage(QWidget):
                 padding: 8px;
             }}
         """)
-        
-        self.device_table.setAlternatingRowColors(True)
+
         self.device_table.setStyleSheet(f"""
             QTableWidget {{
                 background-color: {COLORS['card']};
                 border: 2px solid {COLORS['border']};
                 border-radius: 4px;
                 gridline-color: {COLORS['border']};
+                color: {COLORS['text_primary']};
             }}
             QTableWidget::item {{
                 padding: 8px;
@@ -159,33 +195,13 @@ class DeviceAssignPage(QWidget):
                 background-color: {COLORS['bg']};
             }}
         """)
-        
-        layout.addWidget(self.device_table)
-        
-        # 确认按钮
-        confirm_layout = QHBoxLayout()
-        confirm_layout.addStretch()
-        
-        self.btn_confirm = QPushButton("确认分配")
-        self.btn_confirm.setFixedHeight(40)
-        self.btn_confirm.setMinimumWidth(120)
-        self.btn_confirm.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                font-weight: 600;
-                padding: 10px 24px;
-                background-color: {COLORS['success']};
-                color: white;
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['success']}; }}
-        """)
-        self.btn_confirm.clicked.connect(self.confirm_assignment)
-        confirm_layout.addWidget(self.btn_confirm)
-        
-        layout.addLayout(confirm_layout)
-        self.setLayout(layout)
+
+    def refresh_theme(self):
+        """主题切换钩子：重新生成局部样式并重绘状态列配色。"""
+        if self._is_destroyed:
+            return
+        self._apply_styles()
+        self.refresh_devices()
 
     def start_scan(self):
         """开始扫描执行单元"""

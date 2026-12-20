@@ -205,6 +205,21 @@ QComboBox QAbstractItemView {{
     outline: 0;
     padding: 4px;
 }}
+QCheckBox {{
+    background: transparent; color: {t.text}; spacing: 6px;
+}}
+QCheckBox::indicator {{
+    width: 16px; height: 16px;
+    border: 1px solid {t.border}; border-radius: 4px;
+    background: {t.surface};
+}}
+QCheckBox::indicator:hover {{ border-color: {t.accent}; }}
+QCheckBox::indicator:checked {{
+    background: {t.accent}; border-color: {t.accent};
+}}
+QCheckBox::indicator:disabled {{
+    background: {t.surface_alt}; border-color: {t.border};
+}}
 QListWidget {{ padding: 4px; }}
 QListWidget::item {{ padding: 6px 8px; border-radius: 6px; }}
 QListWidget::item:hover {{ background: {t.surface_alt}; }}
