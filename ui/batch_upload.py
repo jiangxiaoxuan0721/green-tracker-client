@@ -295,7 +295,6 @@ class BatchUploadPage(QWidget):
 
     def init_ui(self):
         self.setObjectName("batchUploadPage")
-        self.setStyleSheet("QWidget#batchUploadPage { background: transparent; }")
         layout = QVBoxLayout()
         layout.setContentsMargins(*PAGE_MARGINS)
         layout.setSpacing(PAGE_SPACING)
@@ -303,30 +302,98 @@ class BatchUploadPage(QWidget):
         # 标题栏
         title_layout = QHBoxLayout()
 
-        title = QLabel("批量上传")
-        title.setObjectName("pageTitle")
-        title.setStyleSheet(page_title_style())
-        title_layout.addWidget(title)
+        self.title_label = QLabel("批量上传")
+        self.title_label.setObjectName("pageTitle")
+        title_layout.addWidget(self.title_label)
 
         title_layout.addStretch()
 
         layout.addLayout(title_layout)
 
         # 扫描与进度摘要卡片
-        summary_card = QFrame()
-        summary_card.setObjectName("batchSummaryCard")
-        summary_card.setStyleSheet(card_style("batchSummaryCard", hoverable=False))
-        summary_layout = QVBoxLayout(summary_card)
+        self.summary_card = QFrame()
+        self.summary_card.setObjectName("batchSummaryCard")
+        summary_layout = QVBoxLayout(self.summary_card)
         summary_layout.setContentsMargins(*CARD_PADDING)
         summary_layout.setSpacing(10)
 
         self.info_label = QLabel("正在扫描...")
         self.info_label.setObjectName("cardTitle")
-        self.info_label.setStyleSheet(card_title_style())
         summary_layout.addWidget(self.info_label)
 
         # 进度条
         self.progress_bar = QProgressBar()
+        summary_layout.addWidget(self.progress_bar)
+
+        # 进度信息
+        self.progress_label = QLabel("")
+        self.progress_label.setObjectName("cardMeta")
+        summary_layout.addWidget(self.progress_label)
+
+        # 操作按钮
+        btn_layout = QHBoxLayout()
+        btn_layout.setSpacing(8)
+
+        self.btn_scan = QPushButton("重新扫描")
+        self.btn_scan.setFixedHeight(32)
+        self.btn_scan.setMinimumWidth(92)
+        self.btn_scan.clicked.connect(self.scan_pending)
+        btn_layout.addWidget(self.btn_scan)
+
+        self.btn_upload = QPushButton("开始上传")
+        self.btn_upload.setFixedHeight(32)
+        self.btn_upload.setMinimumWidth(92)
+        self.btn_upload.clicked.connect(self.start_upload)
+        btn_layout.addWidget(self.btn_upload)
+
+        self.btn_stop = QPushButton("停止")
+        self.btn_stop.setFixedHeight(32)
+        self.btn_stop.setMinimumWidth(76)
+        self.btn_stop.setEnabled(False)
+        self.btn_stop.clicked.connect(self.stop_upload)
+        btn_layout.addWidget(self.btn_stop)
+
+        btn_layout.addStretch()
+        summary_layout.addLayout(btn_layout)
+
+        layout.addWidget(self.summary_card)
+
+        # 详情卡片
+        self.detail_card = QFrame()
+        self.detail_card.setObjectName("batchDetailCard")
+        detail_layout = QVBoxLayout(self.detail_card)
+        detail_layout.setContentsMargins(*CARD_PADDING)
+        detail_layout.setSpacing(8)
+
+        self.detail_label = QLabel("上传详情")
+        self.detail_label.setObjectName("cardTitle")
+        detail_layout.addWidget(self.detail_label)
+
+        self.detail_table = QTableWidget()
+        self.detail_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.detail_table.setColumnCount(5)
+        self.detail_table.setHorizontalHeaderLabels(["时间", "类型", "内容", "状态", "详情"])
+        self.detail_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch) # type: ignore
+        self.detail_table.setMaximumHeight(250)
+        detail_layout.addWidget(self.detail_table)
+
+        layout.addWidget(self.detail_card, 1)
+
+        self.setLayout(layout)
+        self._apply_styles()
+
+    def _apply_styles(self):
+        """按当前主题 token 生成全部局部样式（主题切换时可重复调用）。"""
+        self.setStyleSheet("QWidget#batchUploadPage { background: transparent; }")
+        self.title_label.setStyleSheet(page_title_style())
+        self.summary_card.setStyleSheet(card_style("batchSummaryCard", hoverable=False))
+        self.info_label.setStyleSheet(card_title_style())
+        self.progress_label.setStyleSheet(card_meta_style())
+        self.detail_card.setStyleSheet(card_style("batchDetailCard", hoverable=False))
+        self.detail_label.setStyleSheet(card_title_style())
+        self.btn_scan.setStyleSheet(card_button_style("secondary"))
+        self.btn_upload.setStyleSheet(card_button_style("primary"))
+        self.btn_stop.setStyleSheet(card_button_style("danger"))
         self.progress_bar.setStyleSheet(f"""
             QProgressBar {{
                 border: 1px solid {COLORS['border']};
@@ -340,69 +407,13 @@ class BatchUploadPage(QWidget):
                 border-radius: 3px;
             }}
         """)
-        summary_layout.addWidget(self.progress_bar)
-
-        # 进度信息
-        self.progress_label = QLabel("")
-        self.progress_label.setObjectName("cardMeta")
-        self.progress_label.setStyleSheet(card_meta_style())
-        summary_layout.addWidget(self.progress_label)
-
-        # 操作按钮
-        btn_layout = QHBoxLayout()
-        btn_layout.setSpacing(8)
-
-        self.btn_scan = QPushButton("重新扫描")
-        self.btn_scan.setFixedHeight(32)
-        self.btn_scan.setMinimumWidth(92)
-        self.btn_scan.setStyleSheet(card_button_style("secondary"))
-        self.btn_scan.clicked.connect(self.scan_pending)
-        btn_layout.addWidget(self.btn_scan)
-
-        self.btn_upload = QPushButton("开始上传")
-        self.btn_upload.setFixedHeight(32)
-        self.btn_upload.setMinimumWidth(92)
-        self.btn_upload.setStyleSheet(card_button_style("primary"))
-        self.btn_upload.clicked.connect(self.start_upload)
-        btn_layout.addWidget(self.btn_upload)
-
-        self.btn_stop = QPushButton("停止")
-        self.btn_stop.setFixedHeight(32)
-        self.btn_stop.setMinimumWidth(76)
-        self.btn_stop.setStyleSheet(card_button_style("danger"))
-        self.btn_stop.setEnabled(False)
-        self.btn_stop.clicked.connect(self.stop_upload)
-        btn_layout.addWidget(self.btn_stop)
-
-        btn_layout.addStretch()
-        summary_layout.addLayout(btn_layout)
-
-        layout.addWidget(summary_card)
-
-        # 详情卡片
-        detail_card = QFrame()
-        detail_card.setObjectName("batchDetailCard")
-        detail_card.setStyleSheet(card_style("batchDetailCard", hoverable=False))
-        detail_layout = QVBoxLayout(detail_card)
-        detail_layout.setContentsMargins(*CARD_PADDING)
-        detail_layout.setSpacing(8)
-
-        detail_label = QLabel("上传详情")
-        detail_label.setObjectName("cardTitle")
-        detail_label.setStyleSheet(card_title_style())
-        detail_layout.addWidget(detail_label)
-
-        self.detail_table = QTableWidget()
-        self.detail_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.detail_table.setColumnCount(5)
-        self.detail_table.setHorizontalHeaderLabels(["时间", "类型", "内容", "状态", "详情"])
-        self.detail_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch) # type: ignore
         self.detail_table.setStyleSheet(f"""
             QTableWidget {{
                 background-color: {COLORS['card']};
                 border: 1px solid {COLORS['border']};
                 border-radius: 7px;
                 font-size: 12px;
+                color: {COLORS['text_primary']};
             }}
             QTableWidget::item {{
                 padding: 4px;
@@ -415,12 +426,10 @@ class BatchUploadPage(QWidget):
                 font-weight: 600;
             }}
         """)
-        self.detail_table.setMaximumHeight(250)
-        detail_layout.addWidget(self.detail_table)
 
-        layout.addWidget(detail_card, 1)
-
-        self.setLayout(layout)
+    def refresh_theme(self):
+        """主题切换钩子：按新主题重新生成局部样式。"""
+        self._apply_styles()
 
     def scan_pending(self):
         """扫描待上传数据"""

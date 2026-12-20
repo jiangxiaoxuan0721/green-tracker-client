@@ -10,7 +10,7 @@ from PyQt6.QtGui import QColor
 from device import scan_devices, get_device_state_manager, DeviceStatus
 
 
-from ui.theme import LEGACY_COLORS as COLORS
+from ui.theme import LEGACY_COLORS as COLORS, card_button_style
 
 
 class ScanDevicesThread(QThread):
@@ -98,14 +98,16 @@ class DeviceAssignPage(QWidget):
         # 设备列表表格
         self.device_table = QTableWidget()
         self.device_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.device_table.setColumnCount(5)
+        self.device_table.setColumnCount(6)
         self.device_table.setHorizontalHeaderLabels([
-            "选择", "标识", "单元类型", "状态", "分配任务"
+            "选择", "标识", "单元类型", "状态", "分配任务", "操作"
         ])
 
         header = self.device_table.horizontalHeader()
-        header.setStretchLastSection(True) # type: ignore
+        header.setStretchLastSection(False) # type: ignore
         header.setMinimumHeight(40) # type: ignore
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch) # type: ignore
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents) # type: ignore
 
         self.device_table.setAlternatingRowColors(True)
 
@@ -295,7 +297,9 @@ class DeviceAssignPage(QWidget):
             # 选择框
             checkbox = QCheckBox()
             checkbox.setChecked(device.ip in assigned_ips)
-            checkbox.setEnabled(device.status == DeviceStatus.IDLE)
+            # 已分配行保持可勾选（取消勾选 = 确认分配时取消分配）
+            checkbox.setEnabled(device.status == DeviceStatus.IDLE
+                                or device.ip in assigned_ips)
             checkbox.stateChanged.connect(
                 lambda state, ip=device.ip: self.on_checkbox_changed(ip, state)
             )
@@ -329,10 +333,34 @@ class DeviceAssignPage(QWidget):
                 self.device_table.setItem(row, 4, QTableWidgetItem(self.session_name))
             else:
                 self.device_table.setItem(row, 4, QTableWidgetItem("-"))
+
+            # 操作：已分配的单元提供取消分配按钮
+            if device.ip in assigned_ips:
+                unassign_btn = QPushButton("取消分配")
+                unassign_btn.setFixedHeight(26)
+                unassign_btn.setFixedWidth(96)
+                unassign_btn.setStyleSheet(card_button_style("danger"))
+                unassign_btn.clicked.connect(
+                    lambda checked=False, ip=device.ip: self.unassign_one(ip))
+                self.device_table.setCellWidget(row, 5, unassign_btn)
+            else:
+                self.device_table.removeCellWidget(row, 5)
         
         # 更新统计标签
         self.assigned_label.setText(f"已分配执行单元: {len(assigned_ips)}")
     
+    def unassign_one(self, ip: str):
+        """取消单个执行单元的分配。"""
+        if self._is_destroyed:
+            return
+        success = self.device_manager.unassign_device(ip)
+        if not success:
+            QMessageBox.warning(self, "失败", f"执行单元 {ip} 取消分配失败")
+            return
+        self.selected_devices.discard(ip)
+        self.assigned_label.setText(f"已分配执行单元: {len(self.selected_devices)}")
+        self.refresh_devices()
+
     def on_checkbox_changed(self, ip: str, state: int):
         """复选框状态改变"""
         if self._is_destroyed:

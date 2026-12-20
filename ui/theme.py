@@ -166,6 +166,26 @@ def tokens() -> Theme:
     return THEMES[ThemeManager.instance().name]
 
 
+def _checkbox_check_icon() -> str:
+    """勾选指示器用的白色对勾图标（缓存到配置目录），返回 QSS 可用的路径。"""
+    path = Path(config_dir()) / "cache" / "checkbox-check-14.png"
+    if not path.exists():
+        try:
+            import io
+
+            from PIL import Image, ImageDraw
+
+            img = Image.new("RGBA", (14, 14), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(img)
+            draw.line([(3, 7.5), (6, 10.5), (11, 3.5)], fill=(255, 255, 255, 255),
+                      width=2, joint="curve")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            img.save(path)
+        except Exception:
+            return ""
+    return path.as_posix()
+
+
 def qss() -> str:
     t = tokens()
     return f"""
@@ -216,6 +236,7 @@ QCheckBox::indicator {{
 QCheckBox::indicator:hover {{ border-color: {t.accent}; }}
 QCheckBox::indicator:checked {{
     background: {t.accent}; border-color: {t.accent};
+    image: url("{_checkbox_check_icon()}");
 }}
 QCheckBox::indicator:disabled {{
     background: {t.surface_alt}; border-color: {t.border};
