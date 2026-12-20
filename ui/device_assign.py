@@ -110,6 +110,7 @@ class DeviceAssignPage(QWidget):
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents) # type: ignore
 
         self.device_table.setAlternatingRowColors(True)
+        self.device_table.verticalHeader().setDefaultSectionSize(36)
 
         layout.addWidget(self.device_table)
 
@@ -334,15 +335,19 @@ class DeviceAssignPage(QWidget):
             else:
                 self.device_table.setItem(row, 4, QTableWidgetItem("-"))
 
-            # 操作：已分配的单元提供取消分配按钮
+            # 操作：已分配的单元提供取消分配按钮（居中、留边距）
             if device.ip in assigned_ips:
                 unassign_btn = QPushButton("取消分配")
                 unassign_btn.setFixedHeight(26)
-                unassign_btn.setFixedWidth(96)
+                unassign_btn.setFixedWidth(88)
                 unassign_btn.setStyleSheet(card_button_style("danger"))
                 unassign_btn.clicked.connect(
                     lambda checked=False, ip=device.ip: self.unassign_one(ip))
-                self.device_table.setCellWidget(row, 5, unassign_btn)
+                wrapper = QWidget()
+                wrapper_layout = QHBoxLayout(wrapper)
+                wrapper_layout.setContentsMargins(8, 2, 8, 2)
+                wrapper_layout.addWidget(unassign_btn)
+                self.device_table.setCellWidget(row, 5, wrapper)
             else:
                 self.device_table.removeCellWidget(row, 5)
         
