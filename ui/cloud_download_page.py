@@ -223,11 +223,17 @@ class CloudDownloadPage(QWidget):
                 self.refresh_catalog()
 
     def _go_back(self) -> None:
+        """返回算法中心：页面与下载线程保留在后台，进度继续。"""
         self.timer.stop()
-        stack = self.main_window.stack
-        stack.removeWidget(self)
-        self.deleteLater()
         self.main_window.show_page(self.return_to)
+
+    def closeEvent(self, event) -> None:
+        """应用退出时的兜底：下载仍在进行则先取消并限时等待，避免销毁运行中的线程。"""
+        if self.worker is not None and self.worker.isRunning():
+            self.cancel_event.set()
+            self.worker.wait(5000)
+        self.timer.stop()
+        super().closeEvent(event)
 
     # ------------------------------------------------------------------
     # 云端目录与清单

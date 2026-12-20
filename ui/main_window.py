@@ -531,9 +531,11 @@ class MainWindow(QWidget):
 
     def show_cloud_download_page(self, return_to: str = "algorithms") -> None:
         from ui.cloud_download_page import CloudDownloadPage
-        page = CloudDownloadPage(self, return_to=return_to)
-        self.cloud_download_page = page
-        self.stack.addWidget(page)
+        page = getattr(self, "cloud_download_page", None)
+        if page is None:
+            page = CloudDownloadPage(self, return_to=return_to)
+            self.cloud_download_page = page
+            self.stack.addWidget(page)
         self.stack.setCurrentWidget(page)
         page.on_enter()
 
