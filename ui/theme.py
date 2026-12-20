@@ -269,16 +269,19 @@ def apply(app) -> None:
     if app is None:
         return
     t = tokens()
-    try:
-        from PyQt6.QtGui import QColor, QPalette
+    # 样式表内容未变化时跳过重刷：offscreen 环境下反复 setStyleSheet
+    # 会触发 Qt 样式系统段错误，且重复 polish 全部控件代价高昂。
+    if app.styleSheet() != qss():
+        try:
+            from PyQt6.QtGui import QColor, QPalette
 
-        palette = app.palette()
-        palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(t.surface))
-        palette.setColor(QPalette.ColorRole.ToolTipText, QColor(t.text))
-        app.setPalette(palette)
-    except Exception:
-        pass
-    app.setStyleSheet(qss())
+            palette = app.palette()
+            palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(t.surface))
+            palette.setColor(QPalette.ColorRole.ToolTipText, QColor(t.text))
+            app.setPalette(palette)
+        except Exception:
+            pass
+        app.setStyleSheet(qss())
 
 
 class ComboBox(QComboBox):
