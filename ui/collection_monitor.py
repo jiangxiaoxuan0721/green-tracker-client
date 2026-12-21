@@ -7,11 +7,13 @@ import threading
 from datetime import datetime
 from typing import Dict
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
-                             QLabel, QFrame, QScrollArea, QGridLayout)
+                             QLabel, QFrame, QScrollArea, QGridLayout,
+                             QInputDialog, QMessageBox)
 from PyQt6.QtCore import Qt, pyqtSignal, QThread
 from PyQt6.QtGui import QColor
 from api import get_active_sessions
 from device import get_task_manager
+from inference.model_ref import format_key, parse_key
 
 
 # 设计系统
@@ -62,8 +64,10 @@ class TaskCard(QFrame):
         self.collected_count = 0
         self.thread = None # type: ignore
         self.stop_event = threading.Event()
-        self.model_key: tuple[str, str] | None = None
+        # 采集图片实时打标使用的模型唯一对象 (algorithm_id, arch, precision)；None = 用活动模型
+        self.model_key = None
         self.init_ui()
+        self.restore_model_key()
 
     def init_ui(self):
         t = tokens()
@@ -126,6 +130,14 @@ class TaskCard(QFrame):
         self.btn_assign.clicked.connect(self.on_assign_device)
         bottom_layout.addWidget(self.btn_assign)
 
+        self.btn_model = QPushButton("分配标注模型")
+        self.btn_model.setFixedHeight(30)
+        self.btn_model.setMinimumWidth(96)
+        self.btn_model.setToolTip("从已加载模型中选一个，采集图片时用它实时打标")
+        self.btn_model.setStyleSheet(card_button_style("secondary"))
+        self.btn_model.clicked.connect(self.on_assign_model)
+        bottom_layout.addWidget(self.btn_model)
+
         self.btn_toggle = QPushButton("开始")
         self.btn_toggle.setFixedHeight(30)
         self.btn_toggle.setMinimumWidth(72)
@@ -141,8 +153,77 @@ class TaskCard(QFrame):
         """点击分配设备按钮"""
         self.assign_device.emit(self.session_id, self.session_name)
 
-    def set_model_key(self, key):
+    def on_assign_model(self):
+        """分配实时图片处理模型 —— 在已加载模型中选择（运行中也可切换）。"""
+        from inference.engine import get_engine
+        from inference.manifest import algorithm_name
+
+        loaded = get_engine().loaded_models()
+        if not loaded:
+            QMessageBox.warning(self, "无法分配",
+                                "尚未加载任何模型，请先到「算法单元」页加载模型。")
+            return
+
+        keys = [None] + [tuple(item["key"]) for item in loaded]
+        labels = ["不指定（使用当前活动模型）"] + [
+            f"{algorithm_name(item['algorithm_id'])}"
+            f"({item['arch']}/{item['precision'].upper()})"
+            for item in loaded
+        ]
+        try:
+            preselect = keys.index(tuple(self.model_key)) if self.model_key else 0
+        except ValueError:
+            preselect = 0
+        selected, ok = QInputDialog.getItem(
+            self, "分配标注模型", "选择采集图片实时打标使用的模型：",
+            labels, preselect, False)
+        if not ok:
+            return
+        self.set_model_key(keys[labels.index(selected)], persist=True)
+
+    def set_model_key(self, key, persist: bool = False):
+        """设置采集图片实时打标使用的模型唯一对象（3 元组，None=用活动模型）。"""
         self.model_key = key
+        self._update_model_button()
+        if persist:
+            self._persist_model_key(key)
+
+    def _update_model_button(self):
+        from inference.manifest import algorithm_name
+
+        if self.model_key is None:
+            self.btn_model.setText("分配标注模型")
+            self.btn_model.setToolTip("从已加载模型中选一个，采集图片时用它实时打标")
+            return
+        algorithm_id, arch, precision = self.model_key
+        self.btn_model.setText(f"{algorithm_name(algorithm_id)}({arch}/{precision.upper()})")
+        self.btn_model.setToolTip("点击更换实时打标模型；采集图片将使用它进行标注")
+
+    def _persist_model_key(self, key):
+        """把分配写入会话 meta.json（重启后保留）。"""
+        from storage.batch import SessionStore
+
+        store = SessionStore(self.session_id, self.session_name)
+        store.ensure()
+        meta = store.read_meta()
+        if key is None:
+            meta.pop("annotate_model", None)
+        else:
+            meta["annotate_model"] = format_key(key)
+        store.write_meta(meta)
+
+    def restore_model_key(self):
+        """从会话 meta.json 恢复已分配的实时打标模型（无效分配安全忽略）。"""
+        from storage.batch import SessionStore
+
+        meta = SessionStore(self.session_id, self.session_name).read_meta()
+        raw = meta.get("annotate_model")
+        if not isinstance(raw, str) or not raw.strip():
+            return
+        try:
+            self.set_model_key(parse_key(raw))
+        except ValueError:
+            print(f"[任务] 忽略无效的标注模型分配: {raw}")
 
     def toggle(self):
         if self.is_running:
@@ -387,7 +468,6 @@ class CollectionMonitorPage(QWidget):
         card = TaskCard(session_id, session_name, data_dir)
         card.status_changed.connect(self.on_task_status_changed)
         card.assign_device.connect(self.on_assign_device)
-
         self.task_cards[session_id] = card
         self.empty_label.hide()
         self._relayout_cards()

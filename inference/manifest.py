@@ -112,6 +112,15 @@ def load_cached_manifest(algorithm_id: str | None = None) -> dict:
     return {}
 
 
+def algorithm_name(algorithm_id: str) -> str:
+    """算法显示名：优先取按算法清单缓存的 name，缺失时回退算法 ID。"""
+    manifest = load_cached_manifest(algorithm_id)
+    name = manifest.get("name") if manifest.get("algorithm_id") == algorithm_id else None
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    return algorithm_id
+
+
 def save_manifest_cache(manifest: dict) -> None:
     """缓存清单：旧版单一文件（最近一次拉取）+ 按算法缓存（离线点名加载用）。"""
     write_json(paths.legacy_manifest_cache_json(), manifest)

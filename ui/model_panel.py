@@ -11,6 +11,7 @@ from inference import get_engine
 from inference.downloader import installed_models, remove_installed_model
 from inference.manifest import fetch_manifest, load_cached_manifest
 from inference.metrics import rss_snapshot
+from inference.model_ref import format_key
 from ui.theme import (
     CARD_PADDING,
     CARD_SPACING,
@@ -87,7 +88,7 @@ class ModelPanel(QWidget):
         layout.setContentsMargins(*PAGE_MARGINS)
         layout.setSpacing(PAGE_SPACING)
 
-        # 顶部工具条：标题 + 算法 ID + 刷新清单 + 云端下载 + 批量标注
+        # 顶部工具条：标题 + 算法 ID（刷新/云端下载目标） + 刷新 + 云端下载
         t = tokens()
         toolbar = QHBoxLayout()
         toolbar.setSpacing(12)
@@ -105,8 +106,9 @@ class ModelPanel(QWidget):
         )
         self.algorithm_id.setFixedWidth(200)
         toolbar.addWidget(self.algorithm_id)
-        self.refresh_button = QPushButton("刷新清单")
+        self.refresh_button = QPushButton("刷新")
         self.refresh_button.setFixedHeight(32)
+        self.refresh_button.setToolTip("从云端刷新该算法清单，并同步本地已安装模型状态")
         self.refresh_button.setStyleSheet(card_button_style("secondary"))
         self.refresh_button.clicked.connect(self.refresh_manifest)
         self.algorithm_id.returnPressed.connect(self.refresh_manifest)
@@ -116,11 +118,6 @@ class ModelPanel(QWidget):
         self.cloud_button.setStyleSheet(card_button_style("primary"))
         self.cloud_button.clicked.connect(self._open_cloud_download)
         toolbar.addWidget(self.cloud_button)
-        self.annotate_button = QPushButton("批量标注")
-        self.annotate_button.setFixedHeight(32)
-        self.annotate_button.setStyleSheet(card_button_style("secondary"))
-        self.annotate_button.clicked.connect(self._open_annotation_dialog)
-        toolbar.addWidget(self.annotate_button)
         layout.addLayout(toolbar)
 
         # 本地算法卡片网格（两列）
@@ -251,7 +248,6 @@ class ModelPanel(QWidget):
         self.cards.clear()
 
         loaded = {tuple(item["key"]) for item in self.engine.loaded_models()}
-        algorithm_name = self.manifest.get("name") if self._matches_algorithm() else None
         entries = sorted(self.local.items(),
                          key=lambda item: (item[0][0], item[0][1], item[0][2]))
         self.empty_state.setVisible(not entries)
@@ -263,7 +259,8 @@ class ModelPanel(QWidget):
             grid.addWidget(self.empty_state, 0, 0, 1, cols)
             return
         for key, entry in entries:
-            card = self._create_model_card(key, entry, key in loaded, t, algorithm_name)
+            card = self._create_model_card(key, entry, key in loaded, t,
+                                           entry.get("algorithm_name"))
             self.cards[key] = card
         self._grid_cols = reflow_card_grid(
             grid, list(self.cards.values()), self._available_grid_width()
@@ -295,7 +292,7 @@ class ModelPanel(QWidget):
         title_row.addWidget(badge)
         layout.addLayout(title_row)
 
-        meta = []
+        meta = ["算法ID " + entry.get("algorithm_id", key[0])]
         size = entry.get("file_size")
         if size:
             meta.append(_format_bytes(size))
@@ -306,6 +303,7 @@ class ModelPanel(QWidget):
         meta_label = ElidedLabel(" · ".join(meta) if meta else "本地已安装")
         meta_label.setObjectName("cardMeta")
         meta_label.setStyleSheet(card_meta_style())
+        meta_label.setToolTip(format_key(key))
         layout.addWidget(meta_label)
 
         layout.addStretch()
@@ -322,7 +320,11 @@ class ModelPanel(QWidget):
         delete = QPushButton("删除")
         delete.setStyleSheet(card_button_style("secondary"))
         delete.clicked.connect(lambda _checked=False, k=key: self.delete_selected(k))
-        for button in (load, unload, delete):
+        annotate = QPushButton("用此算法标注")
+        annotate.setToolTip(f"使用 {format_key(key)} 对本地图片进行批量标注")
+        annotate.setStyleSheet(card_button_style("secondary"))
+        annotate.clicked.connect(lambda _checked=False, k=key: self._annotate_with_model(k))
+        for button in (load, unload, delete, annotate):
             button.setFixedHeight(30)
             actions.addWidget(button)
         actions.addStretch()
@@ -364,12 +366,9 @@ class ModelPanel(QWidget):
     def _key(entry):
         return entry["algorithm_id"], entry["arch"], entry["precision"]
 
-    def _matches_algorithm(self):
-        return self.manifest.get("algorithm_id", "") == self.algorithm_id.text().strip()
-
     def _populate(self):
-        manifest = self.manifest if self._matches_algorithm() else {}
-        self.local = {self._key(entry): entry for entry in installed_models(manifest)}
+        # 卡片列表 = 本地全部已安装模型（跨算法）；刷新只更新清单与 verified 标记
+        self.local = {self._key(entry): entry for entry in installed_models()}
         self._refresh_cards()
         self.refresh_status()
 
@@ -444,10 +443,19 @@ class ModelPanel(QWidget):
             chip.setText(text)
             chip.setStyleSheet(badge_style(tone))
 
-    def _open_annotation_dialog(self):
+    def _annotate_with_model(self, key):
+        """用此算法标注：未加载时先加载，再打开批量标注对话框并预选该模型。"""
+        loaded_keys = {tuple(item["key"]) for item in self.engine.loaded_models()}
+        if key not in loaded_keys:
+            try:
+                self.engine.load_model(key)
+            except Exception as exc:
+                self.message.setText(f"加载模型失败: {exc}")
+                return
+            self._refresh_cards()
         from ui.annotation_dialog import AnnotationDialog
 
-        dialog = AnnotationDialog(self.main_window, parent=self)
+        dialog = AnnotationDialog(self.main_window, parent=self, initial_model_key=key)
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()

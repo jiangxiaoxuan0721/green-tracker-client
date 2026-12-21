@@ -81,7 +81,7 @@ def _install_modal_message_box_dismiss_filter() -> None:
 NAV_ITEMS = [
     ("tasks", "任务"),
     ("units", "执行单元"),
-    ("algorithms", "算法"),
+    ("algorithms", "算法单元"),
     ("upload", "本地数据"),
     ("batch_upload", "批量上传"),
     ("mqtt", "MQTT"),

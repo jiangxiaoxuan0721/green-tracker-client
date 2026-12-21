@@ -10,6 +10,8 @@ from PyQt6.QtWidgets import (
 )
 
 from inference import get_engine
+from inference.manifest import algorithm_name
+from inference.model_ref import format_key
 from inference.pipeline import (
     annotation_state, read_annotation, save_algorithm_annotation, save_manual_annotation,
 )
@@ -66,7 +68,7 @@ class _BatchWorker(QThread):
 class AnnotationDialog(QDialog):
     """统一标注入口：选择会话与已加载模型，批量补跑或手动标注。"""
 
-    def __init__(self, main_window, parent=None):
+    def __init__(self, main_window, parent=None, initial_model_key=None):
         super().__init__(parent)
         self.main_window = main_window
         self.worker = None
@@ -121,7 +123,20 @@ class AnnotationDialog(QDialog):
         layout.addLayout(buttons)
 
         self.session_selector.currentIndexChanged.connect(self.refresh_table)
+        self._apply_initial_model(initial_model_key)
         self.refresh_table()
+
+    def _apply_initial_model(self, initial_model_key):
+        """预选指定模型（算法卡片「用此算法标注」入口），并把算法名放进标题。"""
+        if initial_model_key is None:
+            return
+        key = tuple(initial_model_key)
+        index = self.model_selector.findData(key)
+        if index >= 0:
+            self.model_selector.setCurrentIndex(index)
+        algorithm_id, arch, precision = key
+        self.setWindowTitle(
+            f"批量标注 · {algorithm_name(algorithm_id)}({arch}/{precision.upper()})")
 
     # ---- 数据 ----
     def _sessions(self) -> list[str]:

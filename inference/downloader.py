@@ -301,16 +301,15 @@ def installed_models(manifest: dict | None = None) -> list[dict]:
         except (OSError, ValueError) as exc:
             logger.warning("读取已安装模型 %s 失败: %s", format_key(key), exc)
             continue
-        entry: dict = {}
-        if manifest is not None:
-            entry = select_model(manifest, key[1], key[2])
-        elif load_cached_manifest(key[0]).get("algorithm_id") == key[0]:
-            entry = select_model(load_cached_manifest(key[0]), key[1], key[2])
+        scoped = manifest if manifest is not None else load_cached_manifest(key[0])
+        entry = select_model(scoped, key[1], key[2]) if scoped.get("algorithm_id") == key[0] else {}
         verified = unchanged and _same_installation(meta, key[0], entry)
+        name = scoped.get("name")
         installed.append({
             **{field: cfg.get(field) for field in MODEL_FIELDS},
             "model": format_key(key),
             "algorithm_id": key[0],
+            "algorithm_name": name.strip() if isinstance(name, str) and name.strip() else key[0],
             "file_size": file_size,
             "sha256": meta.get("sha256"),
             "verified": verified,

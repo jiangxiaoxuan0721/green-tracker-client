@@ -43,7 +43,7 @@ def test_show_page_activates_stack_and_calls_enter(qapp, monkeypatch):
     window.show_page("algorithms")
     assert window.stack.currentWidget() is window.nav_pages["algorithms"]
     assert entered == ["algorithms"]
-    assert window.title_bar.page_label.text() == "算法"
+    assert window.title_bar.page_label.text() == "算法单元"
     window.close()
 
 

@@ -38,7 +38,7 @@ def test_main_page_has_toolbar_and_local_card_grid(panel):
     # 工具条标题与按钮文案
     labels = [child.text() for child in panel.children() if hasattr(child, "text")]
     assert any("算法中心" in text for text in labels if text)
-    assert panel.refresh_button.text() == "刷新清单"
+    assert panel.refresh_button.text() == "刷新"
     assert panel.cloud_button.text() == "云端下载"
     # 本地卡片网格承载在滚动区域内，两列布局
     grid = panel.cards_grid
@@ -125,7 +125,7 @@ def test_reentering_download_page_reuses_instance_and_state(panel):
 
 
 def test_empty_state_shown_when_no_local_models(panel, monkeypatch):
-    monkeypatch.setattr("ui.model_panel.installed_models", lambda manifest: [])
+    monkeypatch.setattr("ui.model_panel.installed_models", lambda: [])
     panel._populate()
     assert not panel.empty_state.isHidden()
     assert panel.cards == {}
