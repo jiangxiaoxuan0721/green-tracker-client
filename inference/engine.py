@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from .downloader import MODEL_FIELDS, read_installed_model
 from .metrics import percentile, rss_snapshot
+from .model_ref import ModelKey, format_key
 from .preprocess import build_preprocess
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ class _Model:
     load_info: dict
     input_name: str
     output_name: str
+    algorithm_id: str = ""
 
 
 @dataclass
@@ -64,7 +66,7 @@ class InferenceEngine:
         self._model: _Model | None = None
         self._revision = 0
         self._latencies = deque(maxlen=1000)
-        self._models: dict[tuple[str, str], _Model] = {}
+        self._models: dict[ModelKey, _Model] = {}
         self._default_key: tuple[str, str] | None = None
         self._clear_stats()
 
@@ -81,7 +83,10 @@ class InferenceEngine:
             model = self._model
             if model is None:
                 return None
-            return {"arch": model.identity["arch"], "precision": model.identity["precision"],
+            return {"model": format_key((model.algorithm_id, model.identity["arch"],
+                                         model.identity["precision"])),
+                    "algorithm_id": model.algorithm_id,
+                    "arch": model.identity["arch"], "precision": model.identity["precision"],
                     "loaded_at": model.loaded_at}
 
     @property
@@ -94,7 +99,8 @@ class InferenceEngine:
         with self._state:
             return self._last_alert
 
-    def _build(self, cfg: dict, weight: str, version: tuple, started: float) -> _Model:
+    def _build(self, cfg: dict, weight: str, version: tuple, started: float,
+               algorithm_id: str = "") -> _Model:
         before, _ = rss_snapshot()
         import onnxruntime as ort
 
@@ -132,24 +138,29 @@ class InferenceEngine:
             raise ValueError("ONNX 模型输出尺寸与 classes 数量不一致")
         after, _ = rss_snapshot()
         identity = {field: cfg[field] for field in MODEL_FIELDS}
-        info = {**identity, "load_ms": (time.perf_counter() - started) * 1000,
+        name = format_key((algorithm_id, identity["arch"], identity["precision"]))
+        info = {**identity, "model": name, "algorithm_id": algorithm_id,
+                "load_ms": (time.perf_counter() - started) * 1000,
                 "rss_before_mb": before, "rss_after_mb": after}
         return _Model(identity, utc_now(), version, session, preprocess, tuple(classes), names,
-                      threshold, info, inputs[0].name, output.name)
+                      threshold, info, inputs[0].name, output.name, algorithm_id)
 
-    def load(self, arch: str, precision: str, backend: str | None = "cpu") -> dict:
-        return self._load(arch, precision, backend, None)
+    def load(self, key: ModelKey, backend: str | None = "cpu") -> dict:
+        """加载模型唯一对象 (algorithm_id, arch, precision)。"""
+        self._validate_key(key)
+        return self._load(key, backend, None)
 
-    def load_with_timeout(self, arch: str, precision: str, backend: str | None,
+    def load_with_timeout(self, key: ModelKey, backend: str | None,
                           timeout: float = 30.0, *,
                           prepare: Callable[[Callable[[], float]], None] | None = None) -> dict:
         """为指令的准备和加载共享时限，逾期完成的会话不会激活。"""
+        self._validate_key(key)
         future = Future()
         deadline = _LoadDeadline(time.monotonic() + timeout)
 
         def run() -> None:
             try:
-                future.set_result(self._load(arch, precision, backend, deadline, prepare=prepare))
+                future.set_result(self._load(key, backend, deadline, prepare=prepare))
             except Exception as exc:
                 future.set_exception(exc)
 
@@ -161,10 +172,17 @@ class InferenceEngine:
                 if deadline.result is not None:
                     return deadline.result
                 deadline.cancelled = True
-            logger.warning("模型加载超时: %s/%s", arch, precision)
-            raise TimeoutError(f"模型加载超时（{timeout:g} 秒）: {arch}/{precision}") from exc
+            logger.warning("模型加载超时: %s", format_key(key))
+            raise TimeoutError(f"模型加载超时（{timeout:g} 秒）: {format_key(key)}") from exc
 
-    def _load(self, arch: str, precision: str, backend: str | None,
+    @staticmethod
+    def _validate_key(key: ModelKey) -> None:
+        try:
+            format_key(key)
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+
+    def _load(self, key: ModelKey, backend: str | None,
               deadline: _LoadDeadline | None, *,
               prepare: Callable[[Callable[[], float]], None] | None = None) -> dict:
         started = time.perf_counter()
@@ -187,19 +205,19 @@ class InferenceEngine:
                 prepare(remaining)
                 remaining()
                 started = time.perf_counter()
-            return self._load_locked(arch, precision, backend, started, revision, deadline)
+            return self._load_locked(key, backend, started, revision, deadline)
         finally:
             self._loading.release()
 
-    def _load_locked(self, arch, precision, backend, started, revision, deadline) -> dict:
-        cfg, weight, version = read_installed_model(arch, precision)
+    def _load_locked(self, key: ModelKey, backend, started, revision, deadline) -> dict:
+        algorithm_id, arch, precision = key
+        cfg, weight, version = read_installed_model(key)
         requested = cfg.get("backend") if backend is None else backend
         if requested != "cpu" or cfg.get("backend") != "cpu":
             raise NotImplementedError(f"当前仅支持 CPU 后端: {requested}")
         if cfg.get("format") != "onnx":
             logger.warning("暂不支持 %s 模型格式", cfg["format"])
             raise NotImplementedError(f"暂不支持 {cfg['format']} 模型格式")
-        key = (arch, precision)
         with self._state:
             self._check_load(revision, deadline)
             model = self._models.get(key)
@@ -209,11 +227,11 @@ class InferenceEngine:
                 info = {**model.load_info, "load_ms": 0}
                 if deadline is not None:
                     deadline.result = info
-                logger.info("模型已加载: %s/%s (0 ms)", arch, precision)
+                logger.info("模型已加载: %s (0 ms)", format_key(key))
                 return info
 
-        model = self._build(cfg, weight, version, started)
-        _, _, latest = read_installed_model(arch, precision)
+        model = self._build(cfg, weight, version, started, algorithm_id)
+        _, _, latest = read_installed_model(key)
         if latest != version:
             raise RuntimeError("加载期间模型包已更新，请重新加载")
         info = dict(model.load_info)
@@ -224,7 +242,7 @@ class InferenceEngine:
             self._default_key = key
             if deadline is not None:
                 deadline.result = info
-        logger.info("模型加载完成: %s/%s (%.1f ms)", arch, precision, model.load_info["load_ms"])
+        logger.info("模型加载完成: %s (%.1f ms)", format_key(key), model.load_info["load_ms"])
         return info
 
     def _check_load(self, revision: int, deadline: _LoadDeadline | None) -> None:
@@ -244,39 +262,40 @@ class InferenceEngine:
     def loaded_models(self) -> list[dict]:
         with self._state:
             return [
-                {"key": key, "arch": model.identity["arch"],
-                 "precision": model.identity["precision"], "loaded_at": model.loaded_at}
+                {"key": key, "model": format_key(key), "algorithm_id": key[0],
+                 "arch": model.identity["arch"], "precision": model.identity["precision"],
+                 "loaded_at": model.loaded_at}
                 for key, model in self._models.items()
             ]
 
-    def load_model(self, key: tuple[str, str]) -> dict:
-        arch, precision = key
-        return self._load(arch, precision, None, None)
+    def load_model(self, key: ModelKey) -> dict:
+        return self._load(key, None, None)
 
-    def unload_model(self, key: tuple[str, str]) -> dict:
+    def unload_model(self, key: ModelKey) -> dict:
         with self._state:
             model = self._models.pop(key, None)
             if model is None:
-                return {"unloaded": False, "key": key}
+                return {"unloaded": False, "model": format_key(key)}
             if self._model is model:
                 self._model = None
                 self._default_key = None
                 self._revision += 1
-        return {"unloaded": True, "arch": key[0], "precision": key[1]}
+        return {"unloaded": True, "model": format_key(key),
+                "algorithm_id": key[0], "arch": key[1], "precision": key[2]}
 
-    def _model_for(self, key: tuple[str, str]) -> _Model:
+    def _model_for(self, key: ModelKey) -> _Model:
         with self._state:
             model = self._models.get(key)
             if model is None:
-                raise NoActiveModelError(f"模型未加载: {key[0]}/{key[1]}")
+                raise NoActiveModelError(f"模型未加载: {format_key(key)}")
             return model
 
-    def predict_with_model(self, key: tuple[str, str], image_path: str) -> dict:
+    def predict_with_model(self, key: ModelKey, image_path: str) -> dict:
         prediction, _, _, _ = self.predict_context_with_model(key, image_path)
         return prediction
 
     def predict_context_with_model(
-        self, key: tuple[str, str], image_path: str
+        self, key: ModelKey, image_path: str
     ) -> tuple[dict, dict, dict, str]:
         return _run_prediction_context(self, self._model_for(key), image_path)
 

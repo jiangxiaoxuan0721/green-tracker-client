@@ -142,8 +142,7 @@ class AnnotationDialog(QDialog):
         self.model_selector.addItem("当前活动模型", None)
         loaded = get_engine().loaded_models()
         for item in loaded:
-            self.model_selector.addItem(
-                f"{item['arch']}/{item['precision']}", tuple(item["key"]))
+            self.model_selector.addItem(item["model"], tuple(item["key"]))
         self.model_selector.setEnabled(bool(loaded))
 
     # ---- 表格 ----

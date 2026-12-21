@@ -5,6 +5,7 @@
   "reboot": false,
   "set_config": false,
   "list_models": true,
+  "list_algorithms": true,
   "load_model": true,
   "unload_model": true,
   "get_inference_stats": true

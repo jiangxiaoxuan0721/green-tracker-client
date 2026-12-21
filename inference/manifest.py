@@ -79,22 +79,45 @@ def fetch_manifest(algorithm_id: str, timeout: float = 10.0) -> dict:
     return manifest
 
 
-def load_cached_manifest() -> dict:
-    try:
-        manifest = read_json(paths.manifest_cache_json())
-        if manifest.get("schema_version") != "1.0" or not isinstance(manifest.get("models"), list):
-            raise ValueError("缓存中的模型清单版本或格式无效")
-        deployed_model(manifest)
-        return manifest
-    except FileNotFoundError:
-        return {}
-    except (ValueError, OSError) as exc:
-        logger.warning("读取模型清单缓存失败: %s", exc)
-        return {}
+def load_cached_manifest(algorithm_id: str | None = None) -> dict:
+    """读取清单缓存。
+
+    * 给出 algorithm_id：优先读按算法缓存 models/{algorithm_id}/manifest.json，
+      缺失时回退旧版单一缓存（且要求其中 algorithm_id 一致）；
+    * 未给出：读旧版「最近一次拉取」缓存（UI 预填算法 ID 的数据源）。
+    """
+    paths_to_try: list[str] = []
+    if algorithm_id:
+        paths_to_try.append(paths.manifest_cache_json(algorithm_id))
+        legacy = paths.legacy_manifest_cache_json()
+        if legacy not in paths_to_try:
+            paths_to_try.append(legacy)
+    else:
+        paths_to_try.append(paths.legacy_manifest_cache_json())
+
+    for index, path in enumerate(paths_to_try):
+        try:
+            manifest = read_json(path)
+            if manifest.get("schema_version") != "1.0" or not isinstance(manifest.get("models"), list):
+                raise ValueError("缓存中的模型清单版本或格式无效")
+            if index > 0 and manifest.get("algorithm_id") != algorithm_id:
+                continue  # 回退缓存属于别的算法，不能冒用
+            deployed_model(manifest)
+            return manifest
+        except FileNotFoundError:
+            continue
+        except (ValueError, OSError) as exc:
+            logger.warning("读取模型清单缓存失败: %s", exc)
+            return {}
+    return {}
 
 
 def save_manifest_cache(manifest: dict) -> None:
-    write_json(paths.manifest_cache_json(), manifest)
+    """缓存清单：旧版单一文件（最近一次拉取）+ 按算法缓存（离线点名加载用）。"""
+    write_json(paths.legacy_manifest_cache_json(), manifest)
+    algorithm_id = manifest.get("algorithm_id")
+    if isinstance(algorithm_id, str) and algorithm_id.strip():
+        write_json(paths.manifest_cache_json(algorithm_id.strip()), manifest)
 
 
 def _created_at(entry: dict) -> datetime:

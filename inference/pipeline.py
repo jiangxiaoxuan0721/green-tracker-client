@@ -13,6 +13,7 @@ from storage import paths
 from .downloader import CHUNK_SIZE
 from .engine import NoActiveModelError, get_engine, utc_now
 from .manifest import read_json, write_json
+from .model_ref import format_key
 
 if TYPE_CHECKING:
     from device.models.records import LocalFileRecord
@@ -90,15 +91,19 @@ def _run_inference(session_id: str, image_path: str, model_key, raw_data_id: str
                 return saved
             if model_key is None:
                 result, model, alert, at = engine.predict_with_context(image_path)
+                algorithm_id = (engine.active or {}).get("algorithm_id", "")
             else:
                 result, model, alert, at = engine.predict_context_with_model(model_key, image_path)
+                algorithm_id = model_key[0]
+            model_key_name = format_key((algorithm_id, model["arch"], model["precision"]))
             saved = {
                 "image": image, "model": model,
                 "result": {key: result[key] for key in _RESULT_FIELDS},
                 "metrics": {key: result[key] for key in _METRIC_FIELDS},
                 "alert": alert, "inferred_at": at, "image_sha256": digest,
                 "source": "algorithm",
-                "model_key": f"{model['arch']}/{model['precision']}",
+                "model_key": model_key_name,
+                "algorithm_id": algorithm_id or None,
             }
             if raw_data_id:
                 saved["raw_data_id"] = raw_data_id

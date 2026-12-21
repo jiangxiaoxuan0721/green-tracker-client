@@ -79,7 +79,7 @@ class ModelPanel(QWidget):
         self.worker = None
         self.local = {}
         self._auto_refreshed = False
-        self.cards: dict[tuple[str, str], QFrame] = {}
+        self.cards: dict[tuple[str, str, str], QFrame] = {}
         self.setObjectName("modelPanel")
         self.setStyleSheet("QWidget#modelPanel { background: transparent; }")
 
@@ -252,7 +252,8 @@ class ModelPanel(QWidget):
 
         loaded = {tuple(item["key"]) for item in self.engine.loaded_models()}
         algorithm_name = self.manifest.get("name") if self._matches_algorithm() else None
-        entries = sorted(self.local.items(), key=lambda item: (item[0][0], item[0][1]))
+        entries = sorted(self.local.items(),
+                         key=lambda item: (item[0][0], item[0][1], item[0][2]))
         self.empty_state.setVisible(not entries)
         if not entries:
             cols = responsive_card_columns(self._available_grid_width())
@@ -282,8 +283,8 @@ class ModelPanel(QWidget):
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(8)
-        title_text = (f"{algorithm_name} · {key[0]}/{key[1].upper()}"
-                      if algorithm_name else f"{key[0]} / {key[1].upper()}")
+        title_text = (f"{algorithm_name} · {key[1]}/{key[2].upper()}"
+                      if algorithm_name else f"{key[1]} / {key[2].upper()}")
         title = ElidedLabel(title_text)
         title.setObjectName("cardTitle")
         title.setStyleSheet(card_title_style())
@@ -338,16 +339,16 @@ class ModelPanel(QWidget):
         self._refresh_cards()
         self.refresh_status()
 
-    def delete_selected(self, key: tuple[str, str]):
+    def delete_selected(self, key: tuple[str, str, str]):
         if key in {tuple(item["key"]) for item in self.engine.loaded_models()}:
             raise RuntimeError("请先卸载模型再删除")
         answer = QMessageBox.question(
-            self, "确认删除", f"删除本地模型 {key[0]}/{key[1]}？此操作不可恢复。",
+            self, "确认删除", f"删除本地模型 {key[1]}/{key[2]}？此操作不可恢复。",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        remove_installed_model(*key)
+        remove_installed_model(key)
         self._populate()
 
     def showEvent(self, event):
@@ -361,7 +362,7 @@ class ModelPanel(QWidget):
 
     @staticmethod
     def _key(entry):
-        return entry["arch"], entry["precision"]
+        return entry["algorithm_id"], entry["arch"], entry["precision"]
 
     def _matches_algorithm(self):
         return self.manifest.get("algorithm_id", "") == self.algorithm_id.text().strip()

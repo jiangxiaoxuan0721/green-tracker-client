@@ -23,7 +23,8 @@ from urllib3.exceptions import ReadTimeoutError
 from config import api_base_url
 from storage import paths
 
-from .manifest import read_json, select_model, write_json
+from .manifest import load_cached_manifest, read_json, select_model, write_json
+from .model_ref import format_key
 
 logger = logging.getLogger(__name__)
 CHUNK_SIZE = 1024 * 1024
@@ -215,8 +216,9 @@ def _restore_install(directory: str) -> None:
         os.replace(previous, directory)
 
 
-def read_installed_model(arch: str, precision: str) -> tuple[dict, str, tuple]:
-    directory = paths.model_dir(arch, precision)
+def read_installed_model(key: tuple[str, str, str]) -> tuple[dict, str, tuple]:
+    """读取模型唯一对象 (algorithm_id, arch, precision) 的本地安装。"""
+    directory = paths.model_dir(key)
     with _install_lock:
         _restore_install(directory)
         try:
@@ -225,9 +227,9 @@ def read_installed_model(arch: str, precision: str) -> tuple[dict, str, tuple]:
             version = tuple((info.st_size, info.st_mtime_ns, info.st_ino)
                             for info in map(os.stat, files))
         except FileNotFoundError as exc:
-            raise FileNotFoundError(f"模型未安装: {arch}/{precision}") from exc
-    if (cfg.get("arch"), cfg.get("precision")) != (arch, precision):
-        raise ValueError(f"模型配置与本地目录不一致: {arch}/{precision}")
+            raise FileNotFoundError(f"模型未安装: {format_key(key)}") from exc
+    if (cfg.get("arch"), cfg.get("precision")) != (key[1], key[2]):
+        raise ValueError(f"模型配置与本地目录不一致: {format_key(key)}")
     return cfg, weight, version
 
 
@@ -248,36 +250,71 @@ def _same_installation(meta: dict, algorithm_id: str, entry: dict) -> bool:
                 and meta.get("sha256") == entry.get("sha256"))
 
 
-def installed_models(manifest: dict) -> list[dict]:
+def _discovered_model_keys() -> list[tuple[str, str, str]]:
+    """扫描本地已安装的模型唯一对象（跨全部算法；旧布局残留不可点名，跳过）。"""
+    combos: list[tuple[str, str, str]] = []
+    root = paths.models_root()
+    if not os.path.isdir(root):
+        return combos
+    for name in sorted(os.listdir(root)):
+        directory = os.path.join(root, name)
+        if not os.path.isdir(directory) or name in paths.MODEL_ARCHES:
+            continue  # 旧布局 {arch}/{precision}：缺少算法身份，迁移后才会出现
+        combos.extend((name, arch, precision)
+                      for arch in paths.MODEL_ARCHES
+                      for precision in paths.MODEL_PRECISIONS)
+    return combos
+
+
+def installed_models(manifest: dict | None = None) -> list[dict]:
+    """枚举本地已安装的模型唯一对象。
+
+    * manifest 带 algorithm_id：只扫描该算法目录，verified 与该清单核对（下载前的快捷判断）；
+    * manifest 为 {} 或缺 algorithm_id：返回空（调用方语义是「当前算法上下文没有可展示项」）；
+    * manifest 为 None：跨全部算法扫描，verified 与各算法的清单缓存核对。
+    """
+    algorithm_id = (manifest or {}).get("algorithm_id")
+    if manifest is not None and not algorithm_id:
+        return []
+    keys = (_discovered_model_keys() if algorithm_id is None
+            else [(algorithm_id, arch, precision)
+                  for arch in paths.MODEL_ARCHES
+                  for precision in paths.MODEL_PRECISIONS])
     installed = []
-    for arch in paths.MODEL_ARCHES:
-        for precision in paths.MODEL_PRECISIONS:
-            directory = paths.model_dir(arch, precision)
-            try:
-                with _install_lock:
-                    _restore_install(directory)
-                    cfg, weight = _read_model(directory)
-                    if (cfg.get("arch"), cfg.get("precision")) != (arch, precision):
-                        continue
-                    meta = _installation(directory)
-                    tracked = meta.get("files", {})
-                    unchanged = bool(tracked) and all(
-                        tracked.get(filename) == _file_stamp(paths.model_file(directory, filename))
-                        for filename in (_CONFIG, os.path.basename(weight))
-                    )
-                    file_size = meta.get("file_size", os.path.getsize(weight))
-            except FileNotFoundError:
-                continue
-            except (OSError, ValueError) as exc:
-                logger.warning("读取已安装模型 %s/%s 失败: %s", arch, precision, exc)
-                continue
-            entry = select_model(manifest, arch, precision)
-            installed.append({
-                **{field: cfg.get(field) for field in MODEL_FIELDS},
-                "file_size": file_size,
-                "sha256": meta.get("sha256"),
-                "verified": unchanged and _same_installation(meta, manifest.get("algorithm_id"), entry),
-            })
+    for key in keys:
+        directory = paths.model_dir(key)
+        try:
+            with _install_lock:
+                _restore_install(directory)
+                cfg, weight = _read_model(directory)
+                if (cfg.get("arch"), cfg.get("precision")) != (key[1], key[2]):
+                    continue
+                meta = _installation(directory)
+                tracked = meta.get("files", {})
+                unchanged = bool(tracked) and all(
+                    tracked.get(filename) == _file_stamp(paths.model_file(directory, filename))
+                    for filename in (_CONFIG, os.path.basename(weight))
+                )
+                file_size = meta.get("file_size", os.path.getsize(weight))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as exc:
+            logger.warning("读取已安装模型 %s 失败: %s", format_key(key), exc)
+            continue
+        entry: dict = {}
+        if manifest is not None:
+            entry = select_model(manifest, key[1], key[2])
+        elif load_cached_manifest(key[0]).get("algorithm_id") == key[0]:
+            entry = select_model(load_cached_manifest(key[0]), key[1], key[2])
+        verified = unchanged and _same_installation(meta, key[0], entry)
+        installed.append({
+            **{field: cfg.get(field) for field in MODEL_FIELDS},
+            "model": format_key(key),
+            "algorithm_id": key[0],
+            "file_size": file_size,
+            "sha256": meta.get("sha256"),
+            "verified": verified,
+        })
     return installed
 
 
@@ -410,7 +447,8 @@ def download_package(algorithm_id: str, arch: str, precision: str, entry: dict, 
 
     check_cancel()
     try:
-        directory = paths.model_dir(arch, precision)
+        key = (algorithm_id, arch, precision)
+        directory = paths.model_dir(key)
         if (entry.get("arch"), entry.get("precision")) != (arch, precision):
             raise ValueError("模型清单条目与待下载版本不一致")
         expected_size = entry.get("file_size")
@@ -480,8 +518,8 @@ def download_package(algorithm_id: str, arch: str, precision: str, entry: dict, 
         raise
 
 
-def remove_installed_model(arch: str, precision: str) -> None:
-    """删除本地已安装模型目录；调用方负责确认未被加载或占用。"""
-    directory = paths.model_dir(arch, precision)
+def remove_installed_model(key: tuple[str, str, str]) -> None:
+    """删除模型唯一对象的本地安装目录；调用方负责确认未被加载或占用。"""
+    directory = paths.model_dir(key)
     if os.path.isdir(directory):
         shutil.rmtree(directory)

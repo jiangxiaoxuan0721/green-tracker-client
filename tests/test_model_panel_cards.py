@@ -25,6 +25,6 @@ def test_remove_installed_model_deletes_directory(tmp_path, monkeypatch):
     directory = tmp_path / "model"
     directory.mkdir()
     (directory / "config.json").write_text("{}")
-    monkeypatch.setattr(downloader_mod.paths, "model_dir", lambda arch, precision: str(directory))
-    downloader_mod.remove_installed_model("resnet50", "fp32")
+    monkeypatch.setattr(downloader_mod.paths, "model_dir", lambda key: str(directory))
+    downloader_mod.remove_installed_model(("alg", "resnet50", "fp32"))
     assert not directory.exists()

@@ -4,8 +4,18 @@ import config  # noqa: F401
 
 # 原生崩溃（如段错误）时打印 Python 调用栈，便于定位 Qt 平台相关问题
 import faulthandler
+import logging
 
 faulthandler.enable()
+
+# 旧模型布局（models/{arch}/{precision}）→ 唯一对象布局
+# （models/{algorithm_id}/{arch}/{precision}）的幂等迁移；失败只记日志，不阻断启动。
+try:
+    from storage.model_layout import migrate_legacy_models
+
+    migrate_legacy_models()
+except Exception as _exc:  # pragma: no cover - 迁移是尽力而为
+    logging.getLogger(__name__).warning("旧模型目录迁移失败: %s", _exc)
 
 from ui.main_window import MainWindow
 from PyQt6.QtCore import Qt

@@ -94,6 +94,16 @@ def platform(test_data, model_config, monkeypatch):
     state.add_variant, state.deploy = add_variant, deploy
     add_variant("fp32")
     deploy("fp32")
+    state.algorithms = {ALGORITHM: manifest}
+    state.packages = packages
+
+    def add_algorithm(algorithm_id, name="第二算法"):
+        created = {"schema_version": "1.0", "algorithm_id": algorithm_id, "name": name,
+                   "models": [], "updated_at": updated, "deployed_model": None}
+        state.algorithms[algorithm_id] = created
+        return created
+
+    state.add_algorithm = add_algorithm
 
     class Handler(BaseHTTPRequestHandler):
         def send_data(self, value, code=200, content_type="application/json", write_body=None, headers=None):
@@ -110,12 +120,24 @@ def platform(test_data, model_config, monkeypatch):
                 write_body(self.wfile, data)
 
         def do_GET(self):
+            manifest_prefix, manifest_suffix = "/api/algorithms/", "/edge/manifest"
             if self.path == "/api/algorithms/edge/list":
-                self.send_data({"items": [{"id": ALGORITHM, "name": "水稻识别", "version": "1.0",
-                                            "manifest_url": f"{BASE}/manifest",
-                                            "edge_package_count": len(state.manifest["models"])}], "total": 1})
-            elif self.path == f"{BASE}/manifest":
-                response = {"code": 200, "data": state.manifest} if state.envelope else state.manifest
+                items = [{"id": algorithm_id, "name": item.get("name", algorithm_id),
+                          "version": "1.0",
+                          "manifest_url": f"/api/algorithms/{algorithm_id}/edge/manifest",
+                          "edge_package_count": len(item["models"])}
+                         for algorithm_id, item in state.algorithms.items()]
+                self.send_data({"items": items, "total": len(items)})
+            elif self.path.startswith(manifest_prefix) and self.path.endswith(manifest_suffix):
+                requested = self.path[len(manifest_prefix):-len(manifest_suffix)]
+                if requested == ALGORITHM:
+                    manifest = state.manifest  # 兼容既有用例对 state.manifest 的替换/修改
+                else:
+                    manifest = state.algorithms.get(requested)
+                if manifest is None:
+                    self.send_error(404)
+                    return
+                response = {"code": 200, "data": manifest} if state.envelope else manifest
                 self.send_data(response)
             elif self.path in packages:
                 state.downloaded.append(self.path)
@@ -228,7 +250,7 @@ def test_hash_mismatch_discards_staging_and_preserves_installed_model(platform):
     assert updates[-1].failed and updates[-1].stage == "verify"
     assert updates[-1].received == updates[-1].total == entry["file_size"]
     assert platform.manifest["models"][0]["sha256"] in updates[-1].detail
-    assert not Path(paths.model_dir("resnet50", "fp32")).exists()
+    assert not Path(paths.model_dir((ALGORITHM, "resnet50", "fp32"))).exists()
     directory = Path(_install())
     assert (directory / "model.onnx").read_bytes() == MODEL
     assert _install() == str(directory)
@@ -296,7 +318,7 @@ def test_download_resumes_from_written_bytes_and_verifies_whole_zip(platform, mo
             with pytest.raises(ValueError, match="Content-Range 与下载进度不符"):
                 download_package(ALGORITHM, "resnet50", "int8", entry, on_progress=updates.append)
             assert updates[-1].failed and updates[-1].received == CHUNK_SIZE
-            assert not Path(paths.model_dir("resnet50", "int8")).exists()
+            assert not Path(paths.model_dir((ALGORITHM, "resnet50", "int8"))).exists()
             assert not list(Path(paths.models_root()).rglob("*.part"))
             return
         directory = Path(download_package(ALGORITHM, "resnet50", "int8", entry, on_progress=updates.append))
@@ -319,19 +341,22 @@ def test_download_resumes_from_written_bytes_and_verifies_whole_zip(platform, mo
 
 
 def test_registered_commands_use_contract_and_real_onnx(platform):
-    expected = {"list_models", "load_model", "unload_model", "get_inference_stats"}
+    expected = {"list_models", "list_algorithms", "load_model", "unload_model", "get_inference_stats"}
     assert expected <= set(CommandHandler.execute("list_commands")["result"]["commands"])
-    model_param = {"arch": "resnet50", "precision": "fp32"}
-    missing = CommandHandler.execute("load_model", model_param)
-    assert missing == {"success": False, "error": "模型未安装: resnet50/fp32"}
+    model_param = {"model": f"{ALGORITHM}/resnet50/fp32"}
+    malformed = CommandHandler.execute("load_model", {"arch": "resnet50", "precision": "fp32"})
+    assert malformed["success"] is False
+    assert "缺少参数 model" in malformed["error"]
     _install()
     listing = CommandHandler.execute("list_models")["result"]
-    assert set(listing) == {"installed", "active", "manifest_updated_at", "backend"}
+    assert set(listing) == {"installed", "loaded", "active", "manifest_updated_at", "backend"}
     assert listing["installed"][0]["verified"] is True
-    assert listing["active"] is None
+    assert listing["installed"][0]["model"] == f"{ALGORITHM}/resnet50/fp32"
+    assert listing["active"] is None and listing["loaded"] == []
     loaded = CommandHandler.execute("load_model", model_param)["result"]
-    assert set(loaded) == {"arch", "precision", "format", "backend", "load_ms",
-                           "rss_before_mb", "rss_after_mb"}
+    assert set(loaded) == {"model", "algorithm_id", "arch", "precision", "format", "backend",
+                           "load_ms", "rss_before_mb", "rss_after_mb"}
+    assert loaded["model"] == f"{ALGORITHM}/resnet50/fp32"
     assert loaded["load_ms"] > 0
     assert CommandHandler.execute("load_model", model_param)["result"]["load_ms"] == 0
     image = _capture_image()
@@ -347,6 +372,71 @@ def test_registered_commands_use_contract_and_real_onnx(platform):
     assert CommandHandler.execute("unload_model")["result"] == {"unloaded": False, "reason": "no_active_model"}
 
 
+def test_load_model_requires_exact_model_name(platform):
+    _install()
+    missing = CommandHandler.execute("load_model", {})
+    assert missing["success"] is False and "缺少参数 model" in missing["error"]
+    malformed = CommandHandler.execute("load_model", {"model": "resnet50/fp32"})
+    assert malformed["success"] is False and "模型标识格式无效" in malformed["error"]
+    traversal = CommandHandler.execute("load_model", {"model": "../evil/resnet50/fp32"})
+    assert traversal["success"] is False and "模型标识格式无效" in traversal["error"]
+    unknown = CommandHandler.execute("load_model", {"model": "ghost-alg/resnet50/fp32"})
+    assert unknown["success"] is False
+
+
+def test_list_algorithms_lists_cloud_without_cache_fallback(platform):
+    listing = CommandHandler.execute("list_algorithms")["result"]
+    assert ALGORITHM in {item["id"] for item in listing["algorithms"]}
+    platform.stop()
+    failed = CommandHandler.execute("list_algorithms")
+    assert failed["success"] is False
+
+
+def test_installed_model_loads_offline_by_exact_name(platform):
+    _install()
+    platform.stop()
+    loaded = CommandHandler.execute("load_model", {"model": f"{ALGORITHM}/resnet50/fp32"})
+    assert loaded["success"] and loaded["result"]["load_ms"] > 0
+    assert loaded["result"]["model"] == f"{ALGORITHM}/resnet50/fp32"
+
+
+def test_two_algorithms_same_variant_coexist(platform, model_config):
+    second = platform.add_algorithm("second-alg", "第二算法")
+    config_b = {**model_config}
+    archive = io.BytesIO()
+    with ZipFile(archive, "w") as package:
+        package.writestr("config.json", json.dumps(config_b))
+        package.writestr("model.onnx", MODEL)
+    contents = archive.getvalue()
+    url = "/api/algorithms/second-alg/edge/packages/resnet50/fp32/download"
+    platform.packages[url] = contents
+    second["models"].append({**config_b, "download_url": url, "file_size": len(contents),
+                             "sha256": hashlib.sha256(contents).hexdigest(),
+                             "created_at": platform.manifest["models"][0]["created_at"],
+                             "deployed": False})
+
+    loaded_b = CommandHandler.execute("load_model", {"model": "second-alg/resnet50/fp32"})
+    assert loaded_b["success"] and loaded_b["result"]["algorithm_id"] == "second-alg"
+    assert platform.downloaded[-1] == url
+
+    _install()
+    loaded_a = CommandHandler.execute("load_model", {"model": f"{ALGORITHM}/resnet50/fp32"})
+    assert loaded_a["success"]
+
+    listing = CommandHandler.execute("list_models")["result"]
+    names = {item["model"] for item in listing["installed"]}
+    assert {"second-alg/resnet50/fp32", f"{ALGORITHM}/resnet50/fp32"} <= names
+    assert {item["model"] for item in listing["loaded"]} == {
+        "second-alg/resnet50/fp32", f"{ALGORITHM}/resnet50/fp32"}
+
+    assert (Path(paths.model_dir(("second-alg", "resnet50", "fp32"))) / "model.onnx").read_bytes() == MODEL
+    assert (Path(paths.model_dir((ALGORITHM, "resnet50", "fp32"))) / "model.onnx").read_bytes() == MODEL
+
+    off = CommandHandler.execute("unload_model", {"model": "second-alg/resnet50/fp32"})["result"]
+    assert off["unloaded"] is True
+    assert get_engine().active["algorithm_id"] == ALGORITHM
+
+
 def test_mqtt_load_downloads_missing_variant_and_acks(platform, monkeypatch):
     from mqtt.client import DeviceMQTTClient
 
@@ -358,23 +448,24 @@ def test_mqtt_load_downloads_missing_variant_and_acks(platform, monkeypatch):
     device._client = SimpleNamespace(publish=lambda topic, message, **kwargs: replies.append(json.loads(message)))
     monkeypatch.setattr("api.device_commands.report_result", lambda *args: receipts.append(args))
 
-    params = {"arch": "resnet50", "precision": "int8", "backend": "cpu"}
+    params = {"model": f"{ALGORITHM}/resnet50/int8"}
     message = {"command": "load_model", "params": params, "command_id": "cloud-load-1"}
     device._handle_command(message)
     result = replies[-1]["result"]
     assert replies[-1]["success"] and result["precision"] == "int8"
     assert receipts[-1] == ("cloud-load-1", "acked", result, None)
     assert platform.downloaded == [url]
-    assert Path(paths.model_dir("resnet50", "int8"), "model.onnx").read_bytes() == MODEL
+    assert Path(paths.model_dir((ALGORITHM, "resnet50", "int8")), "model.onnx").read_bytes() == MODEL
 
     device._handle_command({**message, "command_id": "cloud-load-2"})
     assert replies[-1]["result"]["load_ms"] == 0
     assert platform.downloaded == [url]
 
     device._handle_command({**message, "command_id": "cloud-load-3",
-                            "params": {**params, "precision": "fp16"}})
+                            "params": {"model": f"{ALGORITHM}/resnet50/fp16"}})
     assert replies[-1]["success"] is False
-    assert receipts[-1] == ("cloud-load-3", "failed", None, "模型未安装: resnet50/fp16")
+    assert receipts[-1] == ("cloud-load-3", "failed", None,
+                            f"清单中不存在该版本: {ALGORITHM}/resnet50/fp16")
     assert get_engine().active["precision"] == "int8"
 
 
@@ -407,7 +498,7 @@ def test_timeout_never_activates_late_model(platform, monkeypatch):
     monkeypatch.setattr(engine, "_build", slow)
     try:
         with pytest.raises(TimeoutError, match="模型加载超时"):
-            engine.load_with_timeout("resnet50", "fp32", None, timeout=0.05)
+            engine.load_with_timeout((ALGORITHM, "resnet50", "fp32"), None, timeout=0.05)
     finally:
         release.set()
     assert engine._loading.acquire(timeout=5)
@@ -429,7 +520,7 @@ def test_model_preparation_shares_command_deadline(platform):
 
     try:
         with pytest.raises(TimeoutError, match="模型加载超时"):
-            engine.load_with_timeout("resnet50", "fp32", None, timeout=0.05, prepare=prepare)
+            engine.load_with_timeout((ALGORITHM, "resnet50", "fp32"), None, timeout=0.05, prepare=prepare)
     finally:
         release.set()
     assert checked.wait(5)
@@ -444,7 +535,7 @@ def test_offline_capture_and_online_retry_through_batch_upload(platform, monkeyp
     image = _capture_image()
     assert infer_and_report(SESSION, image) is None
     assert not Path(paths.inference_dir(SESSION)).exists()
-    engine.load("resnet50", "fp32")
+    engine.load((ALGORITHM, "resnet50", "fp32"))
     platform.stop()
     source = SimpleNamespace(collect=lambda **kwargs: SimpleNamespace(records=[image]))
     monkeypatch.setattr(registry, "create", lambda info: source)
@@ -488,14 +579,14 @@ def test_offline_capture_and_online_retry_through_batch_upload(platform, monkeyp
 def test_algorithm_annotation_records_source_and_model_key(platform):
     _install()
     engine = get_engine()
-    engine.load("resnet50", "fp32")
+    engine.load((ALGORITHM, "resnet50", "fp32"))
     image = _capture_image()
     saved = infer_and_report(SESSION, image)
     assert saved["source"] == "algorithm"
-    assert saved["model_key"] == "resnet50/fp32"
+    assert saved["model_key"] == f"{ALGORITHM}/resnet50/fp32"
     on_disk = json.loads(Path(paths.inference_json(SESSION, "capture.png")).read_text(encoding="utf-8"))
     assert on_disk["source"] == "algorithm"
-    assert on_disk["model_key"] == "resnet50/fp32"
+    assert on_disk["model_key"] == f"{ALGORITHM}/resnet50/fp32"
 
 
 def test_manual_annotation_flows_through_upload(platform):
@@ -520,11 +611,11 @@ def test_manual_annotation_flows_through_upload(platform):
 def test_save_algorithm_annotation_reports_with_chosen_model(platform):
     _install()
     engine = get_engine()
-    engine.load("resnet50", "fp32")
+    engine.load((ALGORITHM, "resnet50", "fp32"))
     image = _capture_image()
-    saved = save_algorithm_annotation(SESSION, image.local_path, ("resnet50", "fp32"))
+    saved = save_algorithm_annotation(SESSION, image.local_path, (ALGORITHM, "resnet50", "fp32"))
     assert saved["source"] == "algorithm"
-    assert saved["model_key"] == "resnet50/fp32"
+    assert saved["model_key"] == f"{ALGORITHM}/resnet50/fp32"
     assert annotation_state(SESSION, "capture.png") == "local"
     assert platform.reports == []
     empty = save_manual_annotation(SESSION, image.local_path, "稻瘟病")
@@ -534,7 +625,7 @@ def test_save_algorithm_annotation_reports_with_chosen_model(platform):
 def test_manual_annotation_overrides_algorithm_result_and_rereports(platform):
     _install()
     engine = get_engine()
-    engine.load("resnet50", "fp32")
+    engine.load((ALGORITHM, "resnet50", "fp32"))
     image = _capture_image()
     infer_and_report(SESSION, image)
     assert annotation_state(SESSION, "capture.png") == "local"
@@ -589,7 +680,7 @@ def test_save_algorithm_annotation_requires_loaded_model(test_data):
 def test_benchmark_c5_counts_and_fields(platform):
     _install()
     engine = get_engine()
-    engine.load("resnet50", "fp32")
+    engine.load((ALGORITHM, "resnet50", "fp32"))
     record = _capture_image()
     latency = measure_latency(engine, [record.local_path])
     assert engine.stats()["total"] == 110
@@ -647,7 +738,7 @@ def test_local_cards_show_installed_state_and_load_on_click(platform, qt_window)
     finish()
     from PyQt6.QtWidgets import QLabel
 
-    key = ("resnet50", "fp32")
+    key = (ALGORITHM, "resnet50", "fp32")
     assert key in panel.cards
     title_texts = [b.text() for b in panel.cards[key].findChildren(QLabel)
                    if b.objectName() == "cardTitle"]
@@ -691,14 +782,14 @@ def test_cloud_discovery_downloads_only_selected_pytorch_archive(platform, qt_wi
     page.download_button.click()
     _finish_page(page)
     assert platform.downloaded == [selected_url]
-    directory = Path(paths.model_dir("resnet50", "int8"))
+    directory = Path(paths.model_dir((ALGORITHM, "resnet50", "int8")))
     entry = select_model(page.manifest, "resnet50", "int8")
     assert hashlib.sha256((directory / "model.zip").read_bytes()).hexdigest() == entry["sha256"]
     assert not (directory / "src").exists()
     with ZipFile(directory / "model.zip") as package:
         assert package.read("src/weights/rice.pt") == b"PyTorch fixture"
     with pytest.raises(NotImplementedError, match="pth"):
-        get_engine().load("resnet50", "int8")
+        get_engine().load((ALGORITHM, "resnet50", "int8"))
 
 
 def test_variant_label_updates_when_precision_changes(platform, qt_window):
@@ -760,7 +851,7 @@ def test_model_download_shows_live_progress_and_diagnostics(platform, qt_window,
         _finish_page(page)
 
     details = page.download_details.toPlainText()
-    archive = Path(paths.model_dir("resnet50", "int8")) / "model.zip"
+    archive = Path(paths.model_dir((ALGORITHM, "resnet50", "int8"))) / "model.zip"
     assert "HTTP 200" in details
     if truncate:
         assert page.download_bar.value() == live_percent
@@ -820,4 +911,4 @@ def test_whole_onnx_archive_uses_selected_precision_and_manifest_metadata(platfo
     assert platform.downloaded == [desired_url]
     assert (directory / "model.onnx").read_bytes() == MODEL
     assert json.loads((directory / "config.json").read_text(encoding="utf-8"))["input"] == entry["input"]
-    assert get_engine().load("resnet50", "int8")["precision"] == "int8"
+    assert get_engine().load((ALGORITHM, "resnet50", "int8"))["precision"] == "int8"
