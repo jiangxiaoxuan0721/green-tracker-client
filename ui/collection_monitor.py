@@ -1,6 +1,7 @@
 """
 任务管理页面 - 显示多个任务同时采集状态
 """
+import logging
 import os
 import time
 import threading
@@ -14,6 +15,8 @@ from PyQt6.QtGui import QColor
 from api import get_active_sessions
 from device import get_task_manager
 from inference.model_ref import format_key, parse_key
+
+logger = logging.getLogger(__name__)
 
 
 # 设计系统
@@ -296,7 +299,7 @@ class TaskCard(QFrame):
                 self.collected_count += round_count
                 self.count_label.setText(f"{self.collected_count} 条")
             except Exception as exc:
-                print(f"采集错误: {exc}")
+                logger.warning("采集错误: %s", exc)
             time.sleep(1.0)
 
 
@@ -341,6 +344,13 @@ class CollectionMonitorPage(QWidget):
         info_label.setObjectName("cardMeta")
         info_label.setStyleSheet(card_meta_style())
         layout.addWidget(info_label)
+
+        # 云端同步状态反馈：获取任务失败时显示错误与时间，成功后清除
+        self.message = QLabel()
+        self.message.setObjectName("cardMeta")
+        self.message.setStyleSheet(card_meta_style())
+        self.message.setWordWrap(True)
+        layout.addWidget(self.message)
 
         # 滚动区域 - 紧凑的 Grid 布局
         scroll = QScrollArea()
@@ -443,12 +453,15 @@ class CollectionMonitorPage(QWidget):
         self.main_window._cloud_tasks = list(tasks)
         self.btn_fetch_cloud.setEnabled(True)
         self.btn_fetch_cloud.setText("获取云端任务")
+        self.message.clear()  # 成功后清除上一次的失败提示
         self.refresh_tasks()
 
-    def _on_cloud_tasks_error(self, message):
+    def _on_cloud_tasks_error(self, error):
         self.btn_fetch_cloud.setEnabled(True)
         self.btn_fetch_cloud.setText("获取云端任务")
-        print(f"[任务同步] 获取云端任务失败: {message}")
+        logger.warning("获取云端任务失败: %s", error)
+        stamp = datetime.now().strftime("%H:%M:%S")
+        self.message.setText(f"云端不可达：{error}（{stamp}），请稍后重试")
 
     def refresh_tasks(self):
         from device import get_task_manager
