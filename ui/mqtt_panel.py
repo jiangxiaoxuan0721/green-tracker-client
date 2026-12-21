@@ -6,9 +6,9 @@ MQTT 远程控制调试面板。
   - 实时连接状态指示
   - 心跳/状态上报日志
   - 命令收发历史
-  - 手动发送测试命令（本地/远程）
+  - 手动执行测试命令（本地直调）
   - 设备信息展示
-  - 已注册命令列表
+  - 已注册命令列表（含指令详情与参数表单）
 
 模块化设计：可作为独立 QWidget 嵌入任何 QStackedWidget / QDockWidget。
 """
@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTextEdit, QLineEdit, QTabWidget,
     QSplitter, QFrame, QListWidgetItem, QListWidget, QSizePolicy,
+    QFormLayout, QStackedWidget, QScrollArea,
 )
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QColor, QTextOption
@@ -365,6 +366,111 @@ def _format_result(success: bool, result, error: str = "") -> str:
 
 
 # ============================================================
+# 参数表单：按指令的参数 JSON Schema 自动生成（MCP 说明的可视化）
+# ============================================================
+
+class _ParamForm(QWidget):
+    """按参数 JSON Schema 自动生成的输入表单。
+
+    * 每个参数一行：标签 + 单行输入（说明作 placeholder）
+    * boolean 用文本 true / false（留空跳过）；数值留空跳过、非法时报错
+    * 必填项标签带 *，执行时 build_params() 校验必填与取值
+
+    实现：**固定行控件池**（预建行，set_schema 只改标签/占位符/可见性）——
+    不动态增删 QFormLayout 的行，彻底绕开 PyQt6 布局行销毁相关的段错误。
+    """
+
+    _POOL_ROWS = 8
+
+    def __init__(self):
+        super().__init__()
+        self.setMaximumHeight(200)
+        self._fields = []  # (name, required, widget_input, ptype)
+        layout = QFormLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self._rows = []
+        for _ in range(self._POOL_ROWS):
+            label = QLabel()
+            label.setObjectName("fieldLabel")
+            widget_input = QLineEdit()
+            layout.addRow(label, widget_input)
+            self._rows.append((label, widget_input))
+        self._hide_rows()
+
+    def _hide_rows(self):
+        for label, widget_input in self._rows:
+            label.hide()
+            widget_input.hide()
+            widget_input.clear()
+
+    def set_schema(self, schema):
+        """按 schema 配置固定行池：显示前 N 个参数，其余行隐藏。"""
+        self._fields = []
+        self._hide_rows()
+
+        required = set(schema.get("required") or []) if schema else set()
+        properties = schema.get("properties") or {} if schema else {}
+        rows = iter(self._rows)
+        for name, prop in properties.items():
+            try:
+                label, widget_input = next(rows)
+            except StopIteration:  # 池行用尽（命令参数多于池容量）
+                break
+            prop = prop if isinstance(prop, dict) else {"type": "any"}
+            is_required = name in required
+            ptype = prop.get("type", "any")
+            description = prop.get("description", "")
+
+            label.setText(name + (" *" if is_required else ""))
+            label.setToolTip(description or name)
+            if ptype == "boolean":
+                widget_input.setPlaceholderText(
+                    "true / false（必填）" if is_required else "true / false（留空跳过）")
+            else:
+                widget_input.setPlaceholderText(
+                    ("(必填) " if is_required else "") + (description or ""))
+            label.show()
+            widget_input.show()
+
+            self._fields.append((name, is_required, widget_input, ptype))
+
+    def build_params(self) -> dict:
+        """把表单内容组装成 params 字典；必填缺失或取值非法时抛 ValueError。"""
+        params: dict = {}
+        for name, required, widget_input, ptype in self._fields:
+            text = widget_input.text().strip()
+            if not text:
+                if required:
+                    raise ValueError(f"缺少必填参数: {name}")
+                continue
+            if ptype == "boolean":
+                lowered = text.lower()
+                if lowered in ("true", "false"):
+                    params[name] = lowered == "true"
+                else:
+                    raise ValueError(f"参数 {name} 必须是 true 或 false")
+            elif ptype == "integer":
+                try:
+                    params[name] = int(text)
+                except ValueError as exc:
+                    raise ValueError(f"参数 {name} 必须是整数") from exc
+            elif ptype == "number":
+                try:
+                    params[name] = float(text)
+                except ValueError as exc:
+                    raise ValueError(f"参数 {name} 必须是数字") from exc
+            elif ptype in ("object", "array"):
+                try:
+                    params[name] = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"参数 {name} 不是合法 JSON") from exc
+            else:
+                params[name] = text
+        return params
+
+
+# ============================================================
 # 主面板
 # ============================================================
 
@@ -391,6 +497,10 @@ class MqttPanel(QWidget):
 
         # 最近一次渲染的命令签名，用于判断是否需要重建命令列表
         self._cmd_signature: tuple = ()
+        # 命令元数据快照（供指令详情 / 参数表单使用）
+        self._specs: dict = {}
+        # 左右联动期间的抑制标志（列表选中 → 回填 combo 时避免反向递归）
+        self._syncing = False
 
         self._init_ui()
         self._connect_signals()
@@ -540,7 +650,19 @@ class MqttPanel(QWidget):
         self.cmd_list.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
-        cmd_layout.addWidget(self.cmd_list, 1)
+        cmd_layout.addWidget(self.cmd_list, 3)
+
+        detail_title = QLabel("指令详情")
+        detail_title.setObjectName("cardMeta")
+        cmd_layout.addWidget(detail_title)
+
+        self.detail_view = QTextEdit()
+        self.detail_view.setObjectName("detailView")
+        self.detail_view.setReadOnly(True)
+        self.detail_view.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+        cmd_layout.addWidget(self.detail_view, 2)
         self.tabs.addTab(cmd_card, "命令")
 
         # --- Tab 3：消息日志 ---
@@ -586,34 +708,27 @@ class MqttPanel(QWidget):
         sel_row.addWidget(self.combo_command, 1)
         send_layout.addLayout(sel_row)
 
-        # 参数输入
-        param_row = QHBoxLayout()
-        param_row.setSpacing(10)
-        param_label = QLabel("参数 (JSON):")
-        param_label.setObjectName("fieldLabel")
-        param_row.addWidget(param_label)
+        # 参数输入：按指令 schema 自动生成表单；未声明 schema 的命令回退 JSON 单行框
+        self.param_form = _ParamForm()
         self.input_params = QLineEdit()
         self.input_params.setPlaceholderText('{"key":"value"} (可选)')
         self.input_params.setMinimumHeight(34)
-        param_row.addWidget(self.input_params, 1)
-        send_layout.addLayout(param_row)
 
-        # 执行模式 & 按钮
+        self.param_stack = QStackedWidget()
+        self.param_stack.addWidget(self.param_form)          # 页 0：schema 表单
+        self.param_stack.addWidget(self.input_params)        # 页 1：JSON 单行框
+        send_layout.addWidget(self.param_stack)
+
+        # 执行按钮
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
 
-        self.btn_local = QPushButton("本地执行")
-        self.btn_local.setMinimumHeight(36)
-        self.btn_local.setMinimumWidth(96)
-        self.btn_local.clicked.connect(self._on_send_local)
-        btn_row.addWidget(self.btn_local)
-
-        self.btn_remote = QPushButton("远程发送")
-        self.btn_remote.setMinimumHeight(36)
-        self.btn_remote.setMinimumWidth(96)
-        self._set_button_variant(self.btn_remote, "primary")
-        self.btn_remote.clicked.connect(self._on_send_remote)
-        btn_row.addWidget(self.btn_remote)
+        self.btn_execute = QPushButton("执行指令")
+        self.btn_execute.setMinimumHeight(36)
+        self.btn_execute.setMinimumWidth(96)
+        self._set_button_variant(self.btn_execute, "primary")
+        self.btn_execute.clicked.connect(self._on_execute)
+        btn_row.addWidget(self.btn_execute)
 
         self.btn_refresh = QPushButton("刷新")
         self.btn_refresh.setMinimumHeight(36)
@@ -650,8 +765,9 @@ class MqttPanel(QWidget):
 
         main_layout.addWidget(splitter, 1)
 
-        # 初始化按钮状态
+        # 初始化按钮状态与首屏指令详情/参数表单
         self._update_toggle_button()
+        self._apply_command_context(self.combo_command.currentText().strip())
 
     # -----------------------------------------------------------------
     # 信号连接
@@ -668,6 +784,10 @@ class MqttPanel(QWidget):
         sigs.command_received.connect(self._on_command_received)
         sigs.response_sent.connect(self._on_response_sent)
         sigs.log_message.connect(self._on_log_message)
+
+        # 左右联动：列表选中 ↔ 命令框
+        self.cmd_list.currentItemChanged.connect(self._on_list_selection)
+        self.combo_command.currentTextChanged.connect(self._on_combo_changed)
 
     # -----------------------------------------------------------------
     # 事件处理
@@ -743,65 +863,109 @@ class MqttPanel(QWidget):
         self._set_button_variant(self.btn_toggle,
                                  "danger" if running else "primary")
 
-    def _on_send_local(self):
-        """本地执行命令（不经过 Broker）。"""
+    def _on_execute(self):
+        """本地执行当前命令（直调 CommandHandler，不经 Broker）。"""
         cmd = self.combo_command.currentText().strip()
         if not cmd:
             return
 
-        params_str = self.input_params.text().strip()
-        params = {}
-        if params_str:
-            try:
-                params = json.loads(params_str)
-            except json.JSONDecodeError as e:
-                self._show_result(False, {}, f"JSON 解析错误: {e}")
-                return
+        try:
+            params = self._collect_params()
+        except ValueError as e:
+            self._show_result(False, None, str(e))
+            return
 
         result = self.service.send_command_to_self(cmd, params)
         self._show_result(result.get("success", False), result.get("result"), result.get("error"))
 
-    def _on_send_remote(self):
-        """通过 Broker 发送命令到自己的 command topic（模拟云端下发）。"""
-        if not self.service.client or not self.service.is_connected:
-            self._show_result(False, None, "MQTT 未连接，无法发送远程命令")
-            return
-
-        cmd = self.combo_command.currentText().strip()
-        if not cmd:
-            return
-
-        params_str = self.input_params.text().strip()
-        params = {}
-        if params_str:
+    def _collect_params(self) -> dict:
+        """按当前参数区（schema 表单 / JSON 框）收集 params；非法输入抛 ValueError。"""
+        if self.param_stack.currentWidget() is not self.param_form:
+            text = self.input_params.text().strip()
+            if not text:
+                return {}
             try:
-                params = json.loads(params_str)
+                params = json.loads(text)
             except json.JSONDecodeError as e:
-                self._show_result(False, None, f"JSON 解析错误: {e}")
-                return
+                raise ValueError(f"JSON 解析错误: {e}") from e
+            if not isinstance(params, dict):
+                raise ValueError("参数必须是 JSON 对象")
+            return params
+        return self.param_form.build_params()
 
-        import time as _time
-        payload = {
-            "command_id": f"manual_{int(_time.time())}",
-            "command": cmd,
-            "params": params,
-        }
+    def _on_list_selection(self, current, _previous):
+        """左侧列表选中 → 同步右侧命令框并刷新详情/参数表单。"""
+        if current is None:
+            return
+        name = current.data(Qt.ItemDataRole.UserRole)
+        if not name:
+            return
+        self._syncing = True
+        try:
+            self.combo_command.setEditText(name)
+        finally:
+            self._syncing = False
+        self._apply_command_context(name)
 
-        client = self.service.client
-        from mqtt.topics import command_topic
-        import paho.mqtt.client as mqtt_mod
-
-        topic = command_topic(client.device_id)
-        pub_result = client._client.publish(topic, json.dumps(payload), qos=1)
-
-        if pub_result.rc == mqtt_mod.MQTT_ERR_SUCCESS:
-            self._show_result(True, {"topic": topic}, "命令已发布到 Broker")
-            self.log_viewer.append_log(
-                "CMD_OUT",
-                f"-> 远程发布: <b>{cmd}</b> -> {topic}"
-            )
+    def _on_combo_changed(self, text):
+        """右侧命令框变化 → 反向高亮左列表同名项并刷新详情/参数表单。"""
+        if getattr(self, "_syncing", False):
+            return
+        name = text.strip()
+        for row in range(self.cmd_list.count()):
+            if self.cmd_list.item(row).data(Qt.ItemDataRole.UserRole) == name:
+                self.cmd_list.blockSignals(True)
+                self.cmd_list.setCurrentRow(row)
+                self.cmd_list.blockSignals(False)
+                break
         else:
-            self._show_result(False, None, f"发布失败: rc={pub_result.rc}")
+            self.cmd_list.blockSignals(True)
+            self.cmd_list.setCurrentRow(-1)
+            self.cmd_list.blockSignals(False)
+        self._apply_command_context(name)
+
+    def _apply_command_context(self, name: str):
+        """按命令名刷新「指令详情」与参数输入区（schema 表单 / JSON 框）。"""
+        spec = self._specs.get(name)
+        schema = spec.get("parameters") if spec else None
+        if schema and isinstance(schema, dict) and schema.get("properties"):
+            self.param_form.set_schema(schema)
+            self.param_stack.setCurrentWidget(self.param_form)
+        else:
+            self.param_stack.setCurrentWidget(self.input_params)
+        self._render_command_details(name, spec)
+
+    def _render_command_details(self, name: str, spec: dict | None):
+        """把指令元数据渲染成「指令详情」可读文本（含 MCP 参数说明）。"""
+        lines = [f"指令: {name}"]
+        if not spec:
+            lines.append("（未知命令：不在已注册命令表中，参数将原样下发）")
+            self.detail_view.setPlainText("\n".join(lines))
+            return
+
+        tag = "公有" if spec.get("visibility") == "public" else "拓展"
+        enabled = spec.get("enabled", True)
+        source_map = {"default": "预设", "cloud": "云端策略", "file": "本地策略文件"}
+        source = source_map.get(spec.get("source"), spec.get("source"))
+        lines.append(f"分类: {tag} · {'已启用' if enabled else '已禁用'}（来源: {source}）")
+        if spec.get("description"):
+            lines.append(f"描述: {spec['description']}")
+
+        schema = spec.get("parameters")
+        properties = schema.get("properties") or {} if isinstance(schema, dict) else {}
+        required = set(schema.get("required") or []) if isinstance(schema, dict) else set()
+        if properties:
+            lines.append("参数:")
+            for pname, prop in properties.items():
+                prop = prop if isinstance(prop, dict) else {"type": "any"}
+                ptype = prop.get("type", "any")
+                req = "必填" if pname in required else "可选"
+                desc = prop.get("description", "")
+                suffix = f" —— {desc}" if desc else ""
+                lines.append(f"  · {pname}  {ptype}  {req}{suffix}")
+        else:
+            lines.append("参数: 未声明 schema（接受任意 JSON 对象）")
+        self.detail_view.setPlainText("\n".join(lines))
 
     def _show_result(self, success: bool, result, error: str = ""):
         """在结果区域显示执行结果（多行内容按真实换行渲染）。"""
@@ -841,12 +1005,14 @@ class MqttPanel(QWidget):
         commands = self.service.list_available_commands()
         specs = {s["name"]: s for s in self.service.describe_commands()}
         all_commands = self.service.list_available_commands(include_disabled=True)
+        self._specs = specs
 
         # 保存用户输入
         current = self.combo_command.currentText().strip() if self.combo_command.count() > 0 else ""
 
         # 完全重建（比 clear+addItems 更可靠）
         self.combo_command.blockSignals(True)
+        self.cmd_list.blockSignals(True)
         try:
             # 移除所有项
             while self.combo_command.count() > 0:
@@ -863,25 +1029,30 @@ class MqttPanel(QWidget):
                     self.combo_command.setCurrentIndex(idx)
                 else:
                     self.combo_command.setEditText(current)
+
+            # 刷新左侧命令列表（含已禁用的，便于排查配置）
+            self.cmd_list.clear()
+            for cmd_name in all_commands:
+                spec = specs.get(cmd_name, {})
+                enabled = spec.get("enabled", True)
+                visibility = spec.get("visibility", "extension")
+                tag = "公有" if visibility == "public" else "拓展"
+                label = f"{cmd_name}  [{tag}]" + ("" if enabled else "  [已禁用]")
+                item = QListWidgetItem(label)
+                item.setForeground(QColor(C["accent"] if enabled else C["text_sub"]))
+                item.setData(Qt.ItemDataRole.UserRole, cmd_name)
+                item.setToolTip(spec.get("description", ""))
+                self.cmd_list.addItem(item)
         finally:
             self.combo_command.blockSignals(False)
-
-        # 刷新左侧命令列表（含已禁用的，便于排查配置）
-        self.cmd_list.clear()
-        for cmd_name in all_commands:
-            spec = specs.get(cmd_name, {})
-            enabled = spec.get("enabled", True)
-            visibility = spec.get("visibility", "extension")
-            tag = "公有" if visibility == "public" else "拓展"
-            label = f"{cmd_name}  [{tag}]" + ("" if enabled else "  [已禁用]")
-            item = QListWidgetItem(label)
-            item.setForeground(QColor(C["accent"] if enabled else C["text_sub"]))
-            item.setData(Qt.ItemDataRole.UserRole, cmd_name)
-            item.setToolTip(spec.get("description", ""))
-            self.cmd_list.addItem(item)
+            self.cmd_list.blockSignals(False)
 
         # 记录本次渲染的签名，供定时轮询比对
         self._cmd_signature = self._command_signature()
+        # 注意：这里**不要**调用 _apply_command_context 重建参数表单——
+        # 定时器可能在窗口 resize / 布局重算过程中触发本方法，同步重建
+        # QFormLayout 的行会重入布局导致段错误；表单刷新由用户交互
+        # （列表选中 / 命令框变化）与构造时的初始调用驱动。
 
     def _refresh_info(self):
         """刷新设备信息显示。"""

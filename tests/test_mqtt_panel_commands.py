@@ -3,9 +3,11 @@
 命令的启用状态会在运行时被改变（云端下发策略、本地策略文件改盘），
 面板必须自己跟上，而不是等用户点「刷新」。
 """
+import time
+
 import pytest
 from PyQt6.QtGui import QTextOption
-from PyQt6.QtWidgets import QTextEdit, QStyleFactory
+from PyQt6.QtWidgets import QApplication, QTextEdit, QStyleFactory
 
 from mqtt.commands import CommandHandler
 from ui.mqtt_panel import MqttPanel, STYLES
@@ -19,6 +21,14 @@ def _combo_items(panel) -> list:
 def _list_labels(panel) -> list:
     return [panel.cmd_list.item(i).text()
             for i in range(panel.cmd_list.count())]
+
+
+def _flush_pending_refresh(seconds: float = 1.0):
+    """处理 `_refresh_commands_if_changed` 排程的延迟重建（50ms singleShot）。"""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.02)
 
 
 @pytest.fixture
@@ -38,6 +48,7 @@ class TestResultViewWrapping:
     def test_wraps_at_widget_width(self, qapp):
         """结果按控件宽度换行，不再出现横向滚动条。"""
         panel = MqttPanel()
+        panel.close()
         view = panel.result_view
 
         assert view.lineWrapMode() == QTextEdit.LineWrapMode.WidgetWidth
@@ -47,6 +58,7 @@ class TestResultViewWrapping:
 
     def test_content_is_not_truncated(self, qapp):
         panel = MqttPanel()
+        panel.close()
         panel._show_result(True, {"stdout": "第一行\n第二行"})
 
         text = panel.result_view.toPlainText()
@@ -66,6 +78,7 @@ class TestCommandListAutoRefresh:
 
         CommandHandler.apply_policy({"cloud_probe": False})
         panel._refresh_commands_if_changed()
+        _flush_pending_refresh()
 
         assert "cloud_probe" not in _combo_items(panel)
         assert any(t.startswith("cloud_probe") and "已禁用" in t
@@ -79,6 +92,7 @@ class TestCommandListAutoRefresh:
 
         CommandHandler.apply_policy({"cloud_probe": True})
         panel._refresh_commands_if_changed()
+        _flush_pending_refresh()
 
         assert "cloud_probe" in _combo_items(panel)
 
