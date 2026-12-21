@@ -8,6 +8,10 @@ import logging
 
 faulthandler.enable()
 
+# Ctrl+C / SIGTERM 优雅退出守卫 + 后台服务统一清理
+# （旧模型布局迁移见下方；MCP 服务在 app.exec 返回后由 shutdown_services 停止）
+from app_lifecycle import install_ctrl_c_guard, shutdown_services  # noqa: E402
+
 # 旧模型布局（models/{arch}/{precision}）→ 唯一对象布局
 # （models/{algorithm_id}/{arch}/{precision}）的幂等迁移；失败只记日志，不阻断启动。
 try:
@@ -83,4 +87,18 @@ if __name__ == "__main__":
         logging.getLogger(__name__).warning("MCP 服务启动失败: %s", mcp_exc)
 
     window.show()
-    sys.exit(app.exec())
+
+    # Ctrl+C / SIGTERM 守卫：优雅退出（关闭全部窗口 → app.exec 返回 → 统一清理服务），
+    # 而不是在 Qt 回调里抛 KeyboardInterrupt 触发 PyQt 的 qFatal → abort。
+    def _request_quit():
+        app.closeAllWindows()
+        app.quit()
+
+    try:
+        install_ctrl_c_guard(_request_quit)
+    except Exception as exc:  # pragma: no cover - 守卫失败不应阻断启动
+        logging.getLogger(__name__).warning("Ctrl+C 退出守卫安装失败: %s", exc)
+
+    code = app.exec()
+    shutdown_services()
+    sys.exit(code)
