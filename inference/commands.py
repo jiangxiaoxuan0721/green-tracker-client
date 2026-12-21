@@ -33,8 +33,34 @@ def _refresh_manifest(algorithm_id: str | None = None,
         return cached
 
 
+_LIST_MODELS_PARAMS = {
+    "type": "object",
+    "properties": {"algorithm_id": {"type": "string", "description": "只刷新并核对该算法清单；缺省为默认算法"}},
+}
+
+_LOAD_MODEL_PARAMS = {
+    "type": "object",
+    "properties": {
+        "model": {"type": "string", "description": "模型唯一对象规范名 {算法ID}/{架构}/{精度}"},
+        "timeout": {"type": "number", "description": "准备+下载+加载共享时限（秒），默认 30，上限 300"},
+    },
+    "required": ["model"],
+}
+
+_UNLOAD_MODEL_PARAMS = {
+    "type": "object",
+    "properties": {"model": {"type": "string", "description": "要卸载的规范名；缺省卸载活动模型"}},
+}
+
+_GET_STATS_PARAMS = {
+    "type": "object",
+    "properties": {"reset": {"type": "boolean", "description": "返回统计后清零计数"}},
+}
+
+
 @CommandHandler.register("list_models", visibility=VISIBILITY_EXTENSION, enabled=True,
-                         description="本地已安装/已加载的模型唯一对象（{算法ID}/{架构}/{精度}）")
+                         description="本地已安装/已加载的模型唯一对象（{算法ID}/{架构}/{精度}）",
+                         parameters=_LIST_MODELS_PARAMS)
 def cmd_list_models(params: dict) -> dict:
     manifest = _refresh_manifest(
         params.get("algorithm_id") if isinstance(params.get("algorithm_id"), str) else None)
@@ -56,7 +82,8 @@ def cmd_list_algorithms(params: dict) -> dict:
 
 @CommandHandler.register("load_model", visibility=VISIBILITY_EXTENSION, enabled=True,
                          description="按规范名点名加载模型唯一对象 {算法ID}/{架构}/{精度}，"
-                                     "未安装时按清单精确下载")
+                                     "未安装时按清单精确下载",
+                         parameters=_LOAD_MODEL_PARAMS)
 def cmd_load_model(params: dict) -> dict:
     """按规范名点名加载模型唯一对象 —— 无任何缺省回退。
 
@@ -102,7 +129,8 @@ def cmd_load_model(params: dict) -> dict:
 
 
 @CommandHandler.register("unload_model", visibility=VISIBILITY_EXTENSION, enabled=True,
-                         description="卸载活动模型，或按规范名卸载指定模型唯一对象")
+                         description="卸载活动模型，或按规范名卸载指定模型唯一对象",
+                         parameters=_UNLOAD_MODEL_PARAMS)
 def cmd_unload_model(params: dict) -> dict:
     model = params.get("model")
     if model is None or (isinstance(model, str) and not model.strip()):
@@ -111,7 +139,8 @@ def cmd_unload_model(params: dict) -> dict:
 
 
 @CommandHandler.register("get_inference_stats", visibility=VISIBILITY_EXTENSION, enabled=True,
-                         description="推理次数、延迟统计与最近一次结果")
+                         description="推理次数、延迟统计与最近一次结果",
+                         parameters=_GET_STATS_PARAMS)
 def cmd_get_inference_stats(params: dict) -> dict:
     reset = params.get("reset", False)
     if type(reset) is not bool:

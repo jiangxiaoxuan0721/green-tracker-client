@@ -96,11 +96,9 @@ gtclient/
 
 边缘模型运行环境使用 64 位 Python 3.10–3.12（ONNX Runtime 1.17.3）。在「模型管理」中点击「获取云端算法」，选择算法后查看云端部署版本，再选中一个精度并下载。也可输入算法 ID 直接刷新清单。
 
-客户端按清单校验 ZIP 的 SHA-256 和文件大小。可推理的 ONNX CPU 模型安装后可在面板中加载。PyTorch 算法包以原始 ZIP 保存，供查看或后续使用。平台复用容器算法 ZIP 时，客户端使用清单生成所需的本地模型配置。
+模型以「唯一对象」`(算法 ID, 架构, 精度)` 管理，本地按 `models/{算法ID}/{架构}/{精度}/` 存放，**多算法可共存**；旧布局在启动时按安装记录自动迁移。远程 `list_algorithms` 返回云端算法列表（失败不回退缓存）；`list_models` 跨全部算法枚举本地安装/已加载，并给出可直接点名的 `model` 规范名；`load_model` 按规范名 `{算法ID}/{架构}/{精度}` **点名加载**——本地已安装则完全离线加载，未安装则按该算法清单精确下载（准备+下载+加载共享时限默认 30 秒、上限 300 秒），无任何缺省回退；`unload_model` 缺省卸载活动模型，也可按规范名精确卸载。客户端按清单校验 ZIP 的 SHA-256 和文件大小。可推理的 ONNX CPU 模型安装后可在面板中加载。PyTorch 算法包以原始 ZIP 保存，供查看或后续使用。
 
-在 `.env` 中设置 `GT_EDGE_ALGORITHM_ID` 后，客户端启动时会在后台获取该算法的清单，按需下载并加载 `deployed_model`。留空时沿用最近一次成功获取清单的算法。清单中的 `deployed_model` 为 `null` 时跳过自动加载。平台暂时不可达时，可加载缓存清单中匹配且已通过校验的本地版本。`GT_INFER_THREADS` 可设置 CPU 推理线程数，默认为 4。
-
-远程 `list_models` 会刷新该算法的清单并重新标记本地安装是否与云端一致，平台不可达时沿用缓存。`load_model` 通过 `arch` 和 `precision` 选择变体，优先使用本地模型。未安装且清单包含对应变体时，客户端会下载并校验 SHA-256 后加载。指令的准备、下载和加载合计限时 30 秒。
+在 `.env` 中设置 `GT_EDGE_ALGORITHM_ID` 后，算法中心的算法 ID 输入框会预填该值并自动刷新清单（仅作 UI 默认，不参与点名加载的解析）。`GT_INFER_THREADS` 可设置 CPU 推理线程数，默认为 4。
 
 ### 1. 安装依赖
 
@@ -206,9 +204,15 @@ on_connect 回调:
 | `get_metrics` | 公有 | 是 | 运行指标 | 无 | `{cpu_usage, memory_usage, temperature, uptime_seconds}` |
 | `reboot` | 公有 | 是 | 重启设备 | `delay`(秒) | `{message, delay}` |
 | `list_commands` | 公有 | 是（不可禁用） | **命令列表 + 各指令元数据** | 无 | `{commands: [...], specs: [...]}` |
+| `list_algorithms` | 拓展 | 是 | 云端算法列表（点名加载前发现算法 ID，失败不回退缓存） | 无 | `{algorithms: [{id, name, version, manifest_url, edge_package_count}]}` |
 | `revoke_control` | 公有 | 是（不可禁用） | **系统指令**：云端撤销控制权限 | `reason?` | `{message, reason, revoked}` —— 设备立即停止受控并重新签到 |
 | `set_config` | 拓展 | 是 | 设置配置（占位实现） | `key`, `value` | `{message, key, value}` |
 | `cloud_probe` | 拓展 | 是 | 云端探测（验证发现链路） | 无 | `{probe_response, device_id, timestamp, note}` |
+| `list_algorithms` | 拓展 | 是 | 云端算法列表（点名加载前发现算法 ID） | 无 | `{algorithms: [{id, name, version, manifest_url}]}` |
+| `list_models` | 拓展 | 是 | 本地已安装/已加载的模型唯一对象 | `algorithm_id?` | `{installed, loaded, active, manifest_updated_at, backend}` |
+| `load_model` | 拓展 | 是 | **点名加载**模型唯一对象 `{算法ID}/{架构}/{精度}` | `model`(必填), `timeout?` | `{model, algorithm_id, arch, precision, format, backend, load_ms, rss_before_mb, rss_after_mb}` |
+| `unload_model` | 拓展 | 是 | 卸载活动模型或按规范名卸载 | `model?` | `{unloaded, model, algorithm_id, arch, precision}` |
+| `get_inference_stats` | 拓展 | 是 | 推理次数、延迟统计与最近一次结果 | `reset?` | `{total, mean_latency_ms, p95_latency_ms, alert_count, last}` |
 | `execute_shell` | 拓展 | 是 | **远程执行 Shell**（高危，见下方说明） | `command`, `reset?`, `timeout?`, `cwd?`, `max_output?` | `{exit_code, stdout, stderr, ok, timed_out, duration, cwd, user, shell, tty, backend, restarted}` |
 | `terminal_reset` | 拓展 | 是 | 重启远程终端（清空全部状态） | 无 | `{restarted, backend, message}` |
 | `terminal_interrupt` | 拓展 | 是 | 向终端前台发送 Ctrl+C | 无 | `{interrupted, message}` |
@@ -356,6 +360,44 @@ def cmd_my_probe(params: dict) -> dict:
 - **审计日志**：每次执行前后均记录执行用户、命令行、退出码与耗时。
 
 如需彻底关闭该能力，在 `.env` 中设置 `GREEN_TRACKER_ENABLE_SHELL=false`，此后调用将直接返回错误。
+
+### MCP 工具服务（开放给云平台 / 外部 Agent）
+
+本机命令注册表（`@CommandHandler.register`）可同时以 **MCP 工具** 形式暴露：
+工具与 MQTT 命令**同源同门控**——启用开关（预设/云端策略/本地策略文件）、
+云端能力与撤销门控全部自动生效，禁用的命令不会出现在工具列表中。
+依赖官方 `mcp` SDK（已加入 requirements），**默认关闭**、懒加载，不影响既有部署。
+
+```env
+GT_MCP_ENABLED=1            # 总开关（默认 0）
+GT_MCP_TRANSPORT=http       # http（远程） / stdio（本机 Agent：python -m mcp_server）
+GT_MCP_HOST=127.0.0.1       # 绑定非回环地址时必须设置 GT_MCP_TOKEN
+GT_MCP_PORT=8765
+GT_MCP_TOKEN=               # Bearer 令牌
+GT_MCP_COMMANDS=            # 允许名单（逗号分隔，空=全部启用命令）
+GT_MCP_EXCLUDE=             # 排除名单（优先于允许名单）
+```
+
+云平台 / Agent 侧对接（Streamable HTTP，无状态 JSON 模式，Bearer 鉴权）：
+
+```python
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+
+async with streamablehttp_client(
+    "http://<设备地址>:8765/mcp",
+    headers={"Authorization": "Bearer <GT_MCP_TOKEN>"},
+) as (read, write, _):
+    async with ClientSession(read, write) as session:
+        await session.initialize()
+        tools = await session.list_tools()          # = 已启用命令 + JSON Schema
+        result = await session.call_tool(
+            "load_model",
+            {"model": "8f2c1d3a-…/vit_b16/fp32"},   # 点名加载，规范名来自 list_models
+        )
+```
+
+完整字段说明见 **[`doc/mcp_tools.md`](doc/mcp_tools.md)**。
 
 ### 云端接入：签到 / 能力开关 / 回执
 

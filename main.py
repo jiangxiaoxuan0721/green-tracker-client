@@ -73,5 +73,14 @@ if __name__ == "__main__":
 
     window = MainWindow()
     window.show_page("tasks")
+
+    # MCP 工具服务（默认关闭；GT_MCP_ENABLED=1 时以后台线程承载，失败不影响主程序）
+    try:
+        import mcp_server
+
+        mcp_server.start()
+    except Exception as mcp_exc:  # pragma: no cover - MCP 是尽力而为的附加能力
+        logging.getLogger(__name__).warning("MCP 服务启动失败: %s", mcp_exc)
+
     window.show()
     sys.exit(app.exec())

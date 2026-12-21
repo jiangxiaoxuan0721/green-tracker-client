@@ -74,6 +74,13 @@ class CommandSpec:
     visibility: str = VISIBILITY_EXTENSION
     default_enabled: bool = True
     description: str = ""
+    # 参数 JSON Schema（可选）。未声明时由消费方（如 MCP 工具层）套用宽松默认：
+    # 即「接受任意对象参数」。声明后随 list_commands.specs 暴露，供平台/MCP 渲染。
+    parameters: Optional[dict] = None
+
+
+# 未声明 parameters 的指令使用的宽松默认 schema
+DEFAULT_PARAMS_SCHEMA: dict = {"type": "object", "properties": {}, "additionalProperties": True}
 
 
 def _as_bool(raw: object) -> Optional[bool]:
@@ -156,7 +163,8 @@ class CommandHandler:
 
     @classmethod
     def register(cls, command_name: str, *, visibility: str = VISIBILITY_EXTENSION,
-                 enabled: bool = True, description: str = "") -> Callable:
+                 enabled: bool = True, description: str = "",
+                 parameters: Optional[dict] = None) -> Callable:
         """
         装饰器：将函数注册为指定命令的处理器，并声明其预设元数据。
 
@@ -166,6 +174,8 @@ class CommandHandler:
                           或 "extension"（拓展指令，按平台需要开关）
             enabled:      预设是否启用 —— 其他平台据此做拓展配置的默认值
             description:  简短说明，随 list_commands 一起暴露给平台侧
+            parameters:   参数 JSON Schema（可选）——随 specs 暴露，供 MCP/平台
+                          侧校验与渲染参数表单；缺省表示接受任意对象参数
         """
 
         def decorator(func: Callable[[dict], dict]) -> Callable:
@@ -175,6 +185,7 @@ class CommandHandler:
                 visibility=visibility,
                 default_enabled=enabled,
                 description=description or _first_line(func.__doc__),
+                parameters=parameters,
             )
             logger.debug("已注册命令: %s (visibility=%s, enabled=%s)",
                          command_name, visibility, enabled)
@@ -280,6 +291,7 @@ class CommandHandler:
             "default_enabled": spec.default_enabled if spec else True,
             "description": spec.description if spec else "",
             "source": source,
+            "parameters": spec.parameters if spec else None,
         }
 
     @classmethod
@@ -336,6 +348,38 @@ _start_time = time.time()
 # 内置命令
 # ============================================================
 
+_REBOOT_PARAMS = {
+    "type": "object",
+    "properties": {"delay": {"type": "number", "description": "重启延迟秒数，默认 5"}},
+}
+
+_SET_CONFIG_PARAMS = {
+    "type": "object",
+    "properties": {
+        "key": {"type": "string", "description": "配置键，如 threshold"},
+        "value": {"description": "配置值"},
+    },
+    "required": ["key", "value"],
+}
+
+_EXECUTE_SHELL_PARAMS = {
+    "type": "object",
+    "properties": {
+        "command": {"type": "string", "description": "完整命令行，可用管道/重定向/通配符"},
+        "timeout": {"type": "number", "description": "超时秒数，默认 30，上限 300"},
+        "cwd": {"type": "string", "description": "执行前切换到该目录（设备本机真实目录）"},
+        "max_output": {"type": "integer", "description": "stdout 截断长度，默认 8000"},
+        "reset": {"type": "boolean", "description": "执行前先重启终端并清空状态"},
+    },
+    "required": ["command"],
+}
+
+_REVOKE_PARAMS = {
+    "type": "object",
+    "properties": {"reason": {"type": "string", "description": "撤销原因（可选）"}},
+}
+
+
 @CommandHandler.register("ping", visibility=VISIBILITY_PUBLIC, enabled=True,
                          description="心跳探活 —— 公有指令，任何平台都可依赖")
 def cmd_ping(params: dict) -> dict:
@@ -371,7 +415,8 @@ def cmd_get_info(params: dict) -> dict:
 
 
 @CommandHandler.register("reboot", visibility=VISIBILITY_PUBLIC, enabled=True,
-                         description="重启设备 —— 公有指令（客户端侧仅记录日志）")
+                         description="重启设备 —— 公有指令（客户端侧仅记录日志）",
+                         parameters=_REBOOT_PARAMS)
 def cmd_reboot(params: dict) -> dict:
     """模拟重启设备（客户端侧仅记录日志）。"""
     delay = params.get("delay", 5)
@@ -380,7 +425,8 @@ def cmd_reboot(params: dict) -> dict:
 
 
 @CommandHandler.register("set_config", visibility=VISIBILITY_EXTENSION, enabled=True,
-                         description="设置/更新设备配置，可调整活动模型告警阈值")
+                         description="设置/更新设备配置，可调整活动模型告警阈值",
+                         parameters=_SET_CONFIG_PARAMS)
 def cmd_set_config(params: dict) -> dict:
     """可通过 threshold 更新活动模型的告警阈值。"""
     key = params.get("key")
@@ -770,7 +816,8 @@ class ShellSessionManager:
 
 @CommandHandler.register("execute_shell", visibility=VISIBILITY_EXTENSION, enabled=True,
                          description="远程执行 Shell —— 高危拓展指令，"
-                                     "另受 GREEN_TRACKER_ENABLE_SHELL 总开关约束")
+                                     "另受 GREEN_TRACKER_ENABLE_SHELL 总开关约束",
+                         parameters=_EXECUTE_SHELL_PARAMS)
 def cmd_execute_shell(params: dict) -> dict:
     """
     在**常驻终端**中执行一条命令行 —— 命令序列共享同一个 shell。
@@ -917,7 +964,8 @@ def cmd_terminal_info(params: dict) -> dict:
 # ============================================================
 
 @CommandHandler.register("revoke_control", visibility=VISIBILITY_PUBLIC, enabled=True,
-                         description="系统指令 —— 公有指令，云端撤销控制权限（不可禁用）")
+                         description="系统指令 —— 公有指令，云端撤销控制权限（不可禁用）",
+                         parameters=_REVOKE_PARAMS)
 def cmd_revoke_control(params: dict) -> dict:
     """
     系统指令：云端在密钥被删除 / 禁用 / 去掉控制权限时下发。

@@ -45,7 +45,7 @@ def test_grid_cards_share_height_padding_border_and_title_font(qapp):
 
     model_panel = ModelPanel(None)
     model_card = model_panel._create_model_card(
-        ("resnet50", "fp32"),
+        ("alg", "resnet50", "fp32"),
         {"file_size": 1024 * 1024},
         False,
         tokens(),

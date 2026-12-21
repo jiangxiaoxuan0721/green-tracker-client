@@ -69,6 +69,7 @@ class TestPresetMetadata:
             "default_enabled": False,
             "description": "默认关闭的拓展指令",
             "source": "default",
+            "parameters": None,
         }
 
     def test_register_defaults_to_extension_and_enabled(self, registry):
