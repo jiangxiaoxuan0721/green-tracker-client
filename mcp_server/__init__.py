@@ -92,7 +92,7 @@ def _tool_specs() -> list:
 
 
 def stop() -> None:
-    """停止 MCP HTTP 服务（未运行时空操作）。"""
+    """停止 MCP HTTP 服务（未运行时空操作）。最多等待 8 秒优雅退出。"""
     global _runner, _thread
     with _lock:
         runner, thread = _runner, _thread
@@ -100,7 +100,7 @@ def stop() -> None:
     if runner is not None:
         runner.stop()
     if thread is not None and thread.is_alive():
-        thread.join(timeout=5)
+        thread.join(timeout=8)
         logger.info("MCP 服务已停止")
 
 
