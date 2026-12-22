@@ -81,6 +81,9 @@ class CommandSpec:
 
 # 未声明 parameters 的指令使用的宽松默认 schema
 DEFAULT_PARAMS_SCHEMA: dict = {"type": "object", "properties": {}, "additionalProperties": True}
+# 明确「无参数」的指令统一声明的空 schema——比未声明更精确：
+# 面板/MCP/平台据此渲染「该指令无需参数」，而不是套宽松默认。
+NO_PARAMS_SCHEMA: dict = {"type": "object", "properties": {}}
 
 
 def _as_bool(raw: object) -> Optional[bool]:
@@ -381,7 +384,8 @@ _REVOKE_PARAMS = {
 
 
 @CommandHandler.register("ping", visibility=VISIBILITY_PUBLIC, enabled=True,
-                         description="心跳探活 —— 公有指令，任何平台都可依赖")
+                         description="心跳探活 —— 公有指令，任何平台都可依赖",
+                         parameters=NO_PARAMS_SCHEMA)
 def cmd_ping(params: dict) -> dict:
     """心跳检测 — 立即响应。"""
     return {
@@ -392,7 +396,8 @@ def cmd_ping(params: dict) -> dict:
 
 
 @CommandHandler.register("get_info", visibility=VISIBILITY_PUBLIC, enabled=True,
-                         description="设备基本信息 —— 公有指令")
+                         description="设备基本信息 —— 公有指令",
+                         parameters=NO_PARAMS_SCHEMA)
 def cmd_get_info(params: dict) -> dict:
     """获取设备基本信息。"""
     # 获取本机 IP
@@ -444,7 +449,8 @@ def cmd_set_config(params: dict) -> dict:
 
 
 @CommandHandler.register("get_metrics", visibility=VISIBILITY_PUBLIC, enabled=True,
-                         description="设备运行指标 —— 公有指令")
+                         description="设备运行指标 —— 公有指令",
+                         parameters=NO_PARAMS_SCHEMA)
 def cmd_get_metrics(params: dict) -> dict:
     """获取设备运行指标（模拟数据，可接入真实传感器）。"""
     import random
@@ -458,7 +464,8 @@ def cmd_get_metrics(params: dict) -> dict:
 
 
 @CommandHandler.register("list_commands", visibility=VISIBILITY_PUBLIC, enabled=True,
-                         description="能力发现 —— 公有指令，返回启用清单与各指令元数据")
+                         description="能力发现 —— 公有指令，返回启用清单与各指令元数据",
+                         parameters=NO_PARAMS_SCHEMA)
 def cmd_list_commands(params: dict) -> dict:
     """列出设备支持的所有可用命令（供云端动态发现）。
 
@@ -474,7 +481,8 @@ def cmd_list_commands(params: dict) -> dict:
 
 
 @CommandHandler.register("cloud_probe", visibility=VISIBILITY_EXTENSION, enabled=True,
-                         description="云端探测 —— 拓展指令，验证 command discovery 链路")
+                         description="云端探测 —— 拓展指令，验证 command discovery 链路",
+                         parameters=NO_PARAMS_SCHEMA)
 def cmd_cloud_probe(params: dict) -> dict:
     """云端探测指令 — 验证云端能否通过 list_commands 发现并下发此命令。"""
     return {
@@ -911,7 +919,8 @@ def _run_in_context(command: str, timeout: float, max_output: int,
 
 
 @CommandHandler.register("terminal_reset", visibility=VISIBILITY_EXTENSION, enabled=True,
-                         description="重启远程终端 —— 拓展指令，随 execute_shell 一起开关")
+                         description="重启远程终端 —— 拓展指令，随 execute_shell 一起开关",
+                         parameters=NO_PARAMS_SCHEMA)
 def cmd_terminal_reset(params: dict) -> dict:
     """
     重启终端 —— 丢弃全部累积状态（工作目录、环境变量、函数、别名）。
@@ -932,7 +941,8 @@ def cmd_terminal_reset(params: dict) -> dict:
 
 
 @CommandHandler.register("terminal_interrupt", visibility=VISIBILITY_EXTENSION, enabled=True,
-                         description="向终端前台发 Ctrl+C —— 拓展指令")
+                         description="向终端前台发 Ctrl+C —— 拓展指令",
+                         parameters=NO_PARAMS_SCHEMA)
 def cmd_terminal_interrupt(params: dict) -> dict:
     """
     向终端前台进程发送 Ctrl+C —— 中断当前正在运行的命令。
@@ -951,7 +961,8 @@ def cmd_terminal_interrupt(params: dict) -> dict:
 
 
 @CommandHandler.register("terminal_info", visibility=VISIBILITY_EXTENSION, enabled=True,
-                         description="查询远程终端状态 —— 拓展指令")
+                         description="查询远程终端状态 —— 拓展指令",
+                         parameters=NO_PARAMS_SCHEMA)
 def cmd_terminal_info(params: dict) -> dict:
     """查看终端状态：shell 路径、进程号、窗口尺寸、当前目录、是否存活。"""
     if not terminal.supported():

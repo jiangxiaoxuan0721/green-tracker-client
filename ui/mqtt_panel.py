@@ -402,10 +402,15 @@ class _ParamForm(QWidget):
         for label, widget_input in self._rows:
             label.hide()
             widget_input.hide()
+            widget_input.setReadOnly(False)
             widget_input.clear()
 
     def set_schema(self, schema):
-        """按 schema 配置固定行池：显示前 N 个参数，其余行隐藏。"""
+        """按 schema 配置固定行池。
+
+        声明了参数 → 显示参数行；声明为空（无参数指令）→ 显示只读提示行
+        「参数 | 该指令无需参数，直接执行即可」，保持「参数名在前」的统一形式。
+        """
         self._fields = []
         self._hide_rows()
 
@@ -434,6 +439,16 @@ class _ParamForm(QWidget):
             widget_input.show()
 
             self._fields.append((name, is_required, widget_input, ptype))
+
+        if not self._fields and self._rows:
+            # 无参数指令：显示只读提示行，保持「参数名在前」的统一形式
+            hint_label, hint_input = self._rows[0]
+            hint_label.setText("参数")
+            hint_label.setToolTip("该指令不需要参数")
+            hint_input.setPlaceholderText("该指令无需参数，直接执行即可")
+            hint_input.setReadOnly(True)
+            hint_label.show()
+            hint_input.show()
 
     def build_params(self) -> dict:
         """把表单内容组装成 params 字典；必填缺失或取值非法时抛 ValueError。"""
@@ -925,10 +940,14 @@ class MqttPanel(QWidget):
         self._apply_command_context(name)
 
     def _apply_command_context(self, name: str):
-        """按命令名刷新「指令详情」与参数输入区（schema 表单 / JSON 框）。"""
+        """按命令名刷新「指令详情」与参数输入区（schema 表单 / JSON 框）。
+
+        只要指令声明了 Schema（即使无参数）就使用表单；只有**未声明**
+        Schema 的命令（第三方拓展等）才回退 JSON 单行框。
+        """
         spec = self._specs.get(name)
         schema = spec.get("parameters") if spec else None
-        if schema and isinstance(schema, dict) and schema.get("properties"):
+        if isinstance(schema, dict):
             self.param_form.set_schema(schema)
             self.param_stack.setCurrentWidget(self.param_form)
         else:
@@ -952,19 +971,22 @@ class MqttPanel(QWidget):
             lines.append(f"描述: {spec['description']}")
 
         schema = spec.get("parameters")
-        properties = schema.get("properties") or {} if isinstance(schema, dict) else {}
-        required = set(schema.get("required") or []) if isinstance(schema, dict) else set()
-        if properties:
-            lines.append("参数:")
-            for pname, prop in properties.items():
-                prop = prop if isinstance(prop, dict) else {"type": "any"}
-                ptype = prop.get("type", "any")
-                req = "必填" if pname in required else "可选"
-                desc = prop.get("description", "")
-                suffix = f" —— {desc}" if desc else ""
-                lines.append(f"  · {pname}  {ptype}  {req}{suffix}")
-        else:
+        if not isinstance(schema, dict):
             lines.append("参数: 未声明 schema（接受任意 JSON 对象）")
+        else:
+            properties = schema.get("properties") or {}
+            required = set(schema.get("required") or [])
+            if properties:
+                lines.append("参数:")
+                for pname, prop in properties.items():
+                    prop = prop if isinstance(prop, dict) else {"type": "any"}
+                    ptype = prop.get("type", "any")
+                    req = "必填" if pname in required else "可选"
+                    desc = prop.get("description", "")
+                    suffix = f" —— {desc}" if desc else ""
+                    lines.append(f"  · {pname}  {ptype}  {req}{suffix}")
+            else:
+                lines.append("参数: 无")
         self.detail_view.setPlainText("\n".join(lines))
 
     def _show_result(self, success: bool, result, error: str = ""):

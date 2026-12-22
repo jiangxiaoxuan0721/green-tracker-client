@@ -5,7 +5,7 @@ import logging
 import requests
 
 from config import edge_algorithm_id
-from mqtt.commands import CommandHandler, VISIBILITY_EXTENSION
+from mqtt.commands import CommandHandler, NO_PARAMS_SCHEMA, VISIBILITY_EXTENSION
 
 from .downloader import download_package, installed_models, read_installed_model
 from .engine import get_engine
@@ -75,7 +75,8 @@ def cmd_list_models(params: dict) -> dict:
 
 
 @CommandHandler.register("list_algorithms", visibility=VISIBILITY_EXTENSION, enabled=True,
-                         description="云端算法列表 —— 点名加载前用于发现算法 ID（失败不回退缓存）")
+                         description="云端算法列表 —— 点名加载前用于发现算法 ID（失败不回退缓存）",
+                         parameters=NO_PARAMS_SCHEMA)
 def cmd_list_algorithms(params: dict) -> dict:
     return {"algorithms": fetch_edge_algorithms()}
 

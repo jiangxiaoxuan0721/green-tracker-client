@@ -43,13 +43,27 @@ def test_tool_specs_honour_allow_and_exclude_lists():
 
 
 def test_declared_schema_passthrough_and_permissive_default():
+    from mqtt.commands import CommandHandler
     from mcp_server.tools import tool_specs
 
     specs = {spec["name"]: spec for spec in tool_specs()}
+    # 已声明 schema 的指令：原样透传
     assert specs["load_model"]["inputSchema"]["required"] == ["model"]
     assert specs["execute_shell"]["inputSchema"]["required"] == ["command"]
-    assert specs["ping"]["inputSchema"]["additionalProperties"] is True  # 未声明 → 宽松默认
+    # 显式声明「无参数」的指令：空 schema 原样透传（不再是宽松默认）
+    assert specs["ping"]["inputSchema"] == {"type": "object", "properties": {}}
+    # 未声明 parameters 的指令（第三方拓展）→ 宽松默认 schema
 
+    @CommandHandler.register("tmp_no_schema_cmd", visibility="extension")
+    def _tmp_no_schema_cmd(params):
+        return {}
+
+    try:
+        tmp_spec = {s["name"]: s for s in tool_specs()}["tmp_no_schema_cmd"]
+        assert tmp_spec["inputSchema"]["additionalProperties"] is True
+    finally:
+        CommandHandler._registry.pop("tmp_no_schema_cmd", None)
+        CommandHandler._specs.pop("tmp_no_schema_cmd", None)
 
 def test_invoke_returns_unified_envelope():
     from mcp_server.tools import invoke

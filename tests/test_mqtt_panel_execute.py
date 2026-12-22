@@ -102,23 +102,36 @@ def test_switching_command_rebuilds_empty_form(panel):
     _select_by_list(panel, "load_model")
     _field(panel, "model").setText("alg-x/resnet50/fp32")
 
-    _select_by_list(panel, "ping")
-    assert panel.param_stack.currentWidget() is panel.input_params  # ping 无 schema → JSON 框
+    _select_by_list(panel, "terminal_info")
+    # 无参数指令：显示只读提示行（保持「参数名在前」的统一形式）
+    assert panel.param_stack.currentWidget() is panel.param_form
+    assert panel.param_form._fields == []  # 无字段 → build_params 返回 {}
+    hint_label, hint_input = panel.param_form._rows[0]
+    assert hint_label.text() == "参数"
+    assert hint_input.isReadOnly() and "无需参数" in hint_input.placeholderText()
 
     _select_by_list(panel, "load_model")
     assert _field(panel, "model").text() == ""  # 表单已按新命令重建并清空
 
 
-def test_schemaless_command_falls_back_to_json_input(panel):
-    _select_by_list(panel, "ping")
+def test_parameterless_command_executes_with_empty_params(panel):
+    _select_by_list(panel, "terminal_info")
+    panel.btn_execute.click()
+    assert panel.sent == [("terminal_info", {})]
+
+
+def test_undeclared_command_falls_back_to_json_input(panel):
+    """未声明 schema 的自定义命令（第三方拓展）回退 JSON 单行框。"""
+    panel.combo_command.setEditText("custom_ext_cmd")
     assert panel.param_stack.currentWidget() is panel.input_params
     panel.input_params.setText('{"from": "json"}')
     panel.btn_execute.click()
-    assert panel.sent == [("ping", {"from": "json"})]
+    # 未注册命令仍会走 send_command_to_self（返回「未知命令」错误信封）
+    assert panel.sent == [("custom_ext_cmd", {"from": "json"})]
 
 
 def test_invalid_json_input_reports_error(panel):
-    _select_by_list(panel, "ping")
+    panel.combo_command.setEditText("custom_ext_cmd")
     panel.input_params.setText("{broken")
     panel.btn_execute.click()
     assert panel.sent == []
