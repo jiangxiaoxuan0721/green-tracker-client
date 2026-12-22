@@ -334,33 +334,77 @@ class LogViewer(QTextEdit):
 # 执行结果格式化
 # ============================================================
 
-def _format_result(success: bool, result, error: str = "") -> str:
-    """把命令执行结果渲染为可读文本。
+def _scalar_text(value) -> str:
+    """标量渲染：字符串原样，其余按 JSON 字面量（true / null / 数字）。"""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
 
-    多行字段（`stdout` 等）按**真实换行**展开，避免 JSON 把 `\\n` 显示成字面量；
-    其余字段保持 `key: value`（嵌套结构用 JSON 单行）。
+
+def _render_lines(value, indent: int = 0) -> list:
+    """把 dict / list / 标量递归渲染为 YAML 风格的行列表。
+
+    * 字典字段 → ``key: value``（嵌套结构 ``key:`` 换行缩进）
+    * 列表条目 → ``- `` 引导；条目为字典时后续字段对齐
+    * 多行字符串 → ``key: |`` 后逐行缩进
+    """
+    pad = "  " * indent
+
+    if isinstance(value, dict):
+        lines = []
+        for key, item in value.items():
+            if isinstance(item, (dict, list)) and item:
+                lines.append(f"{pad}{key}:")
+                lines.extend(_render_lines(item, indent + 1))
+            elif isinstance(item, str) and ("\n" in item or "\r" in item):
+                lines.append(f"{pad}{key}: |")
+                text = item.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+                for ln in text.split("\n"):
+                    lines.append(f"{pad}  {ln}")
+            else:
+                lines.append(f"{pad}{key}: {_scalar_text(item)}")
+        return lines
+
+    if isinstance(value, list):
+        lines = []
+        for item in value:
+            if isinstance(item, dict) and item:
+                sub = _render_lines(item, indent + 1)
+                sub[0] = f"{pad}- {sub[0].lstrip()}"
+                lines.extend(sub)
+            elif isinstance(item, list) and item:
+                lines.append(f"{pad}-")
+                lines.extend(_render_lines(item, indent + 1))
+            elif isinstance(item, str) and ("\n" in item or "\r" in item):
+                lines.append(f"{pad}- |")
+                text = item.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+                for ln in text.split("\n"):
+                    lines.append(f"{pad}  {ln}")
+            else:
+                lines.append(f"{pad}- {_scalar_text(item)}")
+        return lines
+
+    return [f"{pad}{_scalar_text(value)}"]
+
+
+def _format_result(success: bool, result, error: str = "") -> str:
+    """把命令执行结果渲染为可读的 YAML 风格文本。
+
+    * 标量 → ``key: value``（字符串原样；true / null / 数字按 JSON 字面）
+    * 字典 → 缩进展开，保持返回时的字段顺序
+    * 列表 → 每项 ``- `` 引导；条目为字典时后续字段对齐
+    * 多行字符串 → ``key: |`` 后逐行缩进
     """
     lines = [f"状态: {'成功' if success else '失败'}"]
     if error:
         lines.append(f"错误: {error}")
 
     if isinstance(result, dict):
-        inline: list[str] = []
-        blocks: list[tuple[str, str]] = []
-        for key, value in result.items():
-            if isinstance(value, str) and ("\n" in value or "\r" in value):
-                blocks.append((key, value.replace("\r\n", "\n").replace("\r", "\n")))
-            else:
-                text = value if isinstance(value, str) \
-                    else json.dumps(value, ensure_ascii=False)
-                inline.append(f"{key}: {text}")
-        lines.extend(inline)
-        for key, value in blocks:
-            lines.append("")
-            lines.append(f"──── {key} ────")
-            lines.append(value.rstrip("\n") or "(空)")
+        lines.extend(_render_lines(result, 0))
+    elif isinstance(result, list):
+        lines.extend(_render_lines(result, 0))
     elif result is not None:
-        lines.append(json.dumps(result, ensure_ascii=False, indent=2))
+        lines.append(_scalar_text(result))
 
     return "\n".join(lines)
 

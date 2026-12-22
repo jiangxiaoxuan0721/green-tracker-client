@@ -169,3 +169,64 @@ class TestLightTheme:
         assert text.name().lower() == "#2d2d2d"
         if "Fusion" in QStyleFactory.keys():
             assert qapp.style().objectName().lower() == "fusion"
+
+
+# ============================================================
+# 执行结果 YAML 风格渲染（嵌套结构便于查看）
+# ============================================================
+
+class TestResultYamlishFormatting:
+    def test_nested_list_of_dicts_renders_indented(self, qapp):
+        panel = MqttPanel()
+        panel._show_result(True, {
+            "installed": [
+                {"arch": "resnet50", "precision": "int8", "verified": True},
+                {"arch": "vit_b16", "precision": "fp32", "verified": False},
+            ],
+            "active": None,
+            "backend": "cpu",
+        })
+        text = panel.result_view.toPlainText()
+
+        assert "状态: 成功" in text
+        assert "installed:" in text
+        assert "- arch: resnet50" in text
+        assert "precision: int8" in text
+        assert "verified: true" in text
+        assert "- arch: vit_b16" in text
+        assert "verified: false" in text
+        assert "active: null" in text
+        assert "backend: cpu" in text
+        panel.close()
+
+    def test_field_order_is_preserved(self, qapp):
+        panel = MqttPanel()
+        panel._show_result(True, {
+            "backend": "cpu",
+            "installed": [{"sha256": "abc"}],
+            "active": {"arch": "vit_b16"},
+        })
+        lines = panel.result_view.toPlainText().splitlines()
+
+        assert lines[0] == "状态: 成功"
+        assert lines[1] == "backend: cpu"
+        assert lines[2] == "installed:"
+        assert lines[3] == "  - sha256: abc"
+        panel.close()
+
+    def test_multiline_string_renders_as_block(self, qapp):
+        panel = MqttPanel()
+        panel._show_result(True, {"stdout": "第一行\n第二行"})
+        text = panel.result_view.toPlainText()
+
+        assert "stdout: |" in text
+        assert "第一行" in text and "第二行" in text
+        panel.close()
+
+    def test_empty_containers_render_inline(self, qapp):
+        panel = MqttPanel()
+        panel._show_result(True, {"result": [], "extra": {}})
+        text = panel.result_view.toPlainText()
+
+        assert "result: []" in text and "extra: {}" in text
+        panel.close()
