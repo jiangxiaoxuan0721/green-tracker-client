@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PyQt6 import sip
-from PyQt6.QtCore import QEvent, QObject, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QFontMetrics
+from PyQt6.QtCore import QEvent, QObject, QPointF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PyQt6.QtWidgets import QComboBox, QLabel, QSizePolicy
 
 from config import config_dir
@@ -217,7 +217,8 @@ QLineEdit:hover, QComboBox:hover {{ border-color: {t.accent}; }}
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QTextEdit:focus {{
     border-color: {t.accent};
 }}
-QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox {{ padding-right: 26px; }}
+QComboBox::drop-down {{ border: none; width: 24px; }}
 QComboBox QAbstractItemView {{
     background: {t.surface}; color: {t.text};
     border: 1px solid {t.border}; border-radius: 8px;
@@ -346,6 +347,23 @@ class ComboBox(QComboBox):
             | Qt.WindowType.NoDropShadowWindowHint
         )
         container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        color = QColor(tokens().text_muted if self.isEnabled() else tokens().border)
+        pen = QPen(color, 1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        cx = self.width() - 14.0
+        cy = self.height() / 2.0
+        painter.drawPolyline([
+            QPointF(cx - 4.0, cy - 2.0),
+            QPointF(cx, cy + 2.0),
+            QPointF(cx + 4.0, cy - 2.0),
+        ])
 
 
 # ============================================================

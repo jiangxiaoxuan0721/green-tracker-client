@@ -15,7 +15,7 @@ from ..models.base import (
     DeviceCapabilities,
     DataCategory,
 )
-from ..models.data_types import DataType, DataSubType, DataUnit
+from ..models.data_types import DataType, DataSubType, DataUnit, SUBTYPE_UNIT_MAP
 from ..models.records import LocalDataRecord
 from ..models.state import DeviceStatus, get_device_state_manager
 
@@ -122,6 +122,7 @@ class VirtualSensorDevice(AbstractBaseDevice):
             data_type=data_type,
             data_subtype=subtype,
             data_value=str(value),
+            unit=SUBTYPE_UNIT_MAP.get(subtype),
             capture_time=now,
             location_geom=loc,
             altitude_m=alt,

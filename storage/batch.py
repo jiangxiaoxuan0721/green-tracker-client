@@ -16,6 +16,8 @@ import os
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
+from device.models.data_types import SUBTYPE_UNIT_MAP
+
 from . import paths
 
 # ============================================================
@@ -42,12 +44,17 @@ def is_uploaded(value: Any) -> bool:
 
 def record_to_row(record: Any, timestamp: Optional[str] = None) -> Dict[str, str]:
     """LocalDataRecord → CSV 行。全项目唯一的记录转换点。"""
+    unit = getattr(record, "unit", None)
+    if not unit:
+        subtype = getattr(record, "data_subtype", None)
+        if subtype is not None:
+            unit = SUBTYPE_UNIT_MAP.get(subtype)
     return {
         "timestamp": timestamp or datetime.now().isoformat(),
         "sensor_id": record.data_subtype.value,
         "data_type": record.data_type.value,
         "value": record.data_value,
-        "unit": format_unit(getattr(record, "unit", None)),
+        "unit": format_unit(unit),
         "is_uploaded": "False",
     }
 

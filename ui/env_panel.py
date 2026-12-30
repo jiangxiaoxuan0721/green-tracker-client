@@ -1,7 +1,9 @@
 """用户环境变量配置页面。"""
 from __future__ import annotations
 
+import config
 import env_settings
+import version
 from env_settings import COMMON_FIELDS, EnvEntry, EnvField
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -126,6 +128,7 @@ class EnvironmentPanel(QWidget):
         scroll.setWidget(holder)
         outer.addWidget(scroll, 1)
 
+        self.body.addWidget(self._build_update_card())
         groups: dict[str, list[EnvField]] = {}
         for field in COMMON_FIELDS:
             groups.setdefault(field.group, []).append(field)
@@ -134,6 +137,77 @@ class EnvironmentPanel(QWidget):
 
         self.body.addWidget(self._build_advanced_card())
         self.body.addStretch()
+
+    def _build_update_card(self) -> QFrame:
+        card = QFrame()
+        card.setObjectName("envCard")
+        card.setMinimumWidth(FORM_CARD_MIN_WIDTH)
+        card.setMaximumWidth(FORM_CARD_MAX_WIDTH)
+        card.setStyleSheet(self._card_style())
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(*CARD_PADDING)
+        layout.setSpacing(8)
+
+        header = QHBoxLayout()
+        header.setSpacing(8)
+        heading = QLabel("应用版本与更新")
+        heading.setObjectName("envCardHeading")
+        heading.setStyleSheet(card_title_style("envCardHeading"))
+        header.addWidget(heading)
+        header.addStretch()
+
+        mode_text = "独立应用" if version.is_frozen() else "源码运行"
+        version_badge = QLabel(f"v{config.APP_VERSION} · {mode_text}")
+        version_badge.setObjectName("envBadge")
+        version_badge.setStyleSheet(badge_style("accent", object_name="envBadge"))
+        header.addWidget(version_badge)
+
+        self.check_update_button = QPushButton("检查更新")
+        self.check_update_button.setFixedHeight(30)
+        self.check_update_button.setStyleSheet(card_button_style("secondary"))
+        self.check_update_button.clicked.connect(self.check_for_updates)
+        header.addWidget(self.check_update_button)
+        layout.addLayout(header)
+
+        self.update_status_label = QLabel(
+            f"更新源：GitHub Releases（{config.update_repo()} · {config.update_channel()}）"
+        )
+        self.update_status_label.setObjectName("envHint")
+        self.update_status_label.setWordWrap(True)
+        self.update_status_label.setStyleSheet(card_meta_style("envHint"))
+        layout.addWidget(self.update_status_label)
+        return card
+
+    def check_for_updates(self) -> None:
+        from ui.update_dialog import UpdateCheckWorker
+
+        if getattr(self, "_update_worker", None) is not None and self._update_worker.isRunning():
+            return
+        self.check_update_button.setEnabled(False)
+        self.update_status_label.setText("正在检查 GitHub Releases 更新…")
+        worker = UpdateCheckWorker(respect_ignored=False, parent=self)
+        worker.finished.connect(self._on_update_check_done)
+        self._update_worker = worker
+        worker.start()
+
+    def _on_update_check_done(self, result) -> None:
+        self.check_update_button.setEnabled(True)
+        if result.error:
+            self.update_status_label.setText(f"检查更新失败：{result.error}")
+            return
+        if result.update_available and result.release is not None:
+            self.update_status_label.setText(
+                f"发现新版本 v{result.release.version}（当前 v{result.current_version}）"
+            )
+            if self.main_window is not None and hasattr(self.main_window, "open_update_dialog"):
+                self.main_window.open_update_dialog(result.release)
+            else:
+                from ui.update_dialog import UpdateDialog
+
+                dialog = UpdateDialog(result.release, self)
+                dialog.show()
+            return
+        self.update_status_label.setText(f"当前已是最新版本（v{result.current_version}）")
 
     def _build_field_card(self, title: str, fields: list[EnvField]) -> QFrame:
         t = self.tokens

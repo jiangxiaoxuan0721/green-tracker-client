@@ -57,9 +57,32 @@ class TestHelpers:
         assert row["sensor_id"] == "temperature"
         assert row["data_type"] == "environmental"
         assert row["value"] == "22.5"
-        assert row["unit"] == "-"
+        assert row["unit"] == "\u00b0C"
         assert row["is_uploaded"] == "False"
         assert row["timestamp"]
+
+    def test_record_to_row_respects_explicit_unit_override(self):
+        rec = _record().model_copy(update={"unit": "kPa"})
+        row = record_to_row(rec)
+        assert row["unit"] == "kPa"
+
+    def test_record_to_row_falls_back_to_dash_for_unmapped_subtype(self):
+        from types import SimpleNamespace
+
+        unmapped = LocalDataRecord(
+            session_id="sess-1",
+            data_type=DataType.FILE,
+            data_subtype=DataSubType.RGB,
+            data_value="1",
+        )
+        assert record_to_row(unmapped)["unit"] == "-"
+
+        duck = SimpleNamespace(
+            data_subtype=DataSubType.RGB,
+            data_type=DataType.FILE,
+            data_value="1",
+        )
+        assert record_to_row(duck)["unit"] == "-"
 
     def test_record_to_row_accepts_explicit_timestamp(self):
         row = record_to_row(_record(), timestamp="2024-01-01T00:00:00")

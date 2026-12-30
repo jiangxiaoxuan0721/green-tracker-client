@@ -5,7 +5,7 @@ from device.virtual.sensor_simulator import (
     VIRTUAL_UNIT_TYPE,
 )
 from device.models.base import DataCategory
-from device.models.data_types import DataType, DataSubType
+from device.models.data_types import DataType, DataSubType, SUBTYPE_UNIT_MAP
 
 
 def test_identity_and_capabilities():
@@ -34,6 +34,7 @@ def test_collect_numeric_data_produces_valid_record():
     # 数值必须落在该子类型对应的范围内
     ranges = {**VirtualSensorDevice.ENV_RANGES, **VirtualSensorDevice.SOIL_RANGES}
     assert rec.data_subtype in ranges
+    assert rec.unit == SUBTYPE_UNIT_MAP[rec.data_subtype]
     low, high = ranges[rec.data_subtype]
     assert low <= float(rec.data_value) <= high
 

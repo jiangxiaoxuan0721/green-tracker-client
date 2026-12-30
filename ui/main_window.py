@@ -127,6 +127,8 @@ class _StatusPill(QLabel):
 
 
 class MainWindow(QWidget):
+    AUTO_CHECK_UPDATES = True
+
     def __init__(self):
         super().__init__()
         init_data_sensor()
@@ -141,6 +143,8 @@ class MainWindow(QWidget):
         self._backdrop_applied = False
         self._has_native_blur = False
         self._clamping_size = False
+        self._available_release = None
+        self._update_check_worker = None
         self._resize_edges = Qt.Edge(0)
         self._resizing = False
         self._resize_start_pos: QPoint | None = None
@@ -153,6 +157,7 @@ class MainWindow(QWidget):
         self.setWindowTitle(config.APP_DISPLAY_NAME)
         self.setMinimumSize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
         self.resize(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT)
+        self._schedule_update_check()
 
     def _configure_window_flags(self) -> None:
         flags = (
@@ -258,6 +263,12 @@ class MainWindow(QWidget):
         self._notice_timer.setSingleShot(True)
         self._notice_timer.timeout.connect(self._clear_status_notice)
 
+        self._update_check_timer = QTimer(self)
+        self._update_check_timer.setSingleShot(True)
+        self._update_check_timer.timeout.connect(
+            lambda: self.check_updates_async(respect_ignored=True)
+        )
+
         ThemeManager.instance().load()
         self._refresh_theme(ThemeManager.instance().name)
         self.refresh_status_bar()
@@ -294,6 +305,13 @@ class MainWindow(QWidget):
         self._notice_label.setObjectName("statusNotice")
         self._notice_label.hide()
         self.status_bar.addWidget(self._notice_label)
+
+        self._update_pill = _StatusPill("", clickable=True)
+        self._update_pill.setObjectName("updatePill")
+        self._update_pill.setToolTip("发现新版本，点击查看更新详情")
+        self._update_pill.clicked.connect(lambda: self.open_update_dialog())
+        self._update_pill.hide()
+        self.status_bar.addPermanentWidget(self._update_pill)
 
         right_specs = (
             ("memory", None, "当前客户端内存占用"),
@@ -817,6 +835,46 @@ class MainWindow(QWidget):
         if event.type() == QEvent.Type.WindowStateChange and hasattr(self, "title_bar"):
             self._apply_shell_chrome()
 
+    def _schedule_update_check(self) -> None:
+        if self.AUTO_CHECK_UPDATES and config.auto_update_check():
+            self._update_check_timer.start(3000)
+
+    def check_updates_async(self, *, respect_ignored: bool = True) -> None:
+        from ui.update_dialog import UpdateCheckWorker
+
+        if self._update_check_worker is not None and self._update_check_worker.isRunning():
+            return
+        worker = UpdateCheckWorker(respect_ignored=respect_ignored, parent=self)
+        worker.finished.connect(self._on_auto_update_result)
+        self._update_check_worker = worker
+        worker.start()
+
+    def _on_auto_update_result(self, result) -> None:
+        t = tokens()
+        if result.update_available and result.release is not None and not result.ignored:
+            self._available_release = result.release
+            self._update_pill.setText(f"↑ 新版本 v{result.release.version}")
+            self._update_pill.setStyleSheet(
+                f"QLabel#updatePill {{ color: {t.accent}; font-size: 12px; font-weight: 600; "
+                f"background: transparent; border-radius: 5px; padding: 2px 8px; }}"
+                f"QLabel#updatePill:hover {{ background: {t.glass_hover}; }}"
+            )
+            self._update_pill.setToolTip(
+                f"发现新版本 v{result.release.version}（当前 v{result.current_version}），点击查看详情"
+            )
+            self._update_pill.show()
+        else:
+            self._update_pill.hide()
+
+    def open_update_dialog(self, release=None) -> None:
+        target = release or self._available_release
+        if target is None:
+            return
+        from ui.update_dialog import UpdateDialog
+
+        dialog = UpdateDialog(target, self)
+        dialog.show()
+
     def closeEvent(self, event) -> None:
         try:
             ThemeManager.instance().theme_changed.disconnect(self._on_theme_changed)
@@ -826,4 +884,6 @@ class MainWindow(QWidget):
             self.status_timer.stop()
         if hasattr(self, "_notice_timer"):
             self._notice_timer.stop()
+        if hasattr(self, "_update_check_timer"):
+            self._update_check_timer.stop()
         super().closeEvent(event)

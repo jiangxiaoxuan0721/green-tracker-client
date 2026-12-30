@@ -6,7 +6,7 @@ import pytest
 
 from device.collector import SessionCollector
 from device.models.base import CaptureBatch, CaptureResult
-from device.models.data_types import DataSubType, DataType
+from device.models.data_types import DataSubType, DataType, SUBTYPE_UNIT_MAP
 from device.models.records import LocalDataRecord, LocalFileRecord
 from device.models.state import DeviceInfo
 from device.registry import registry
@@ -132,6 +132,7 @@ class TestCollectOnce:
         assert len(rows) == 1
         assert rows[0]["sensor_id"] == "temperature"
         assert rows[0]["value"] == "22.5"
+        assert rows[0]["unit"] == "\u00b0C"
 
     def test_file_records_are_counted_but_not_written_to_csv(self, tmp_path, fake_device):
         fake_device(_FakeDevice([_file_record()]))
@@ -188,6 +189,9 @@ class TestCollectOnce:
         row = collector.store.read_rows()[0]
         assert row["sensor_id"]
         assert row["data_type"] in ("environmental", "soil")
+        subtype = DataSubType(row["sensor_id"])
+        assert row["unit"] == SUBTYPE_UNIT_MAP[subtype].value
+        assert row["unit"] != "-"
 
 
 # ============================================================

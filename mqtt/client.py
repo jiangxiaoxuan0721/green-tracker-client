@@ -61,10 +61,24 @@ logger = logging.getLogger("mqtt-client")
 # ============================================================
 
 def _resolve_env_file() -> Path:
-    """定位 .env：安装态读配置目录，开发态回退到仓库根目录。"""
+    """定位 .env：安装态/冻结态读配置目录，开发态回退到仓库根目录。"""
     cfg_dir = (os.getenv("GREEN_TRACKER_CONFIG_DIR") or "").strip()
     if cfg_dir:
         return Path(cfg_dir).expanduser() / ".env"
+
+    try:
+        import config
+
+        user_env = Path(config.config_dir()) / ".env"
+        if user_env.exists():
+            return user_env
+    except Exception:
+        pass
+
+    import sys
+
+    if getattr(sys, "frozen", False):
+        return Path(os.path.expanduser("~")) / ".config" / "gtclient" / ".env"
 
     root = Path(__file__).resolve().parent.parent
     env_file = root / ".env"

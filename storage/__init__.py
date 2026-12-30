@@ -13,6 +13,12 @@ from .batch import (
     is_uploaded,
     record_to_row,
 )
+from .cleanup import (
+    CleanupResult,
+    SessionStorageStats,
+    cleanup_uploaded_data,
+    inspect_storage,
+)
 from .upload_state import UploadState
 
 __all__ = [
@@ -24,4 +30,8 @@ __all__ = [
     "format_unit",
     "is_uploaded",
     "record_to_row",
+    "SessionStorageStats",
+    "CleanupResult",
+    "inspect_storage",
+    "cleanup_uploaded_data",
 ]

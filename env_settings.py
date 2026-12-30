@@ -10,6 +10,7 @@ from typing import Mapping
 from dotenv import dotenv_values, set_key, unset_key
 
 import config
+import version
 
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -37,6 +38,9 @@ COMMON_FIELDS = (
     EnvField("DEVICE_HEARTBEAT_INTERVAL", "云端签到间隔（秒）", "同步与采集", numeric=True, default="300"),
     EnvField("COLLECT_INTERVAL", "采集轮询间隔（秒）", "同步与采集", numeric=True, default="1.0"),
     EnvField("VIRTUAL_SENSOR_INTERVAL", "虚拟传感器间隔（秒）", "同步与采集", numeric=True, default="5.0"),
+    EnvField("GT_AUTO_UPDATE_CHECK", "启动自动检查更新（1/0）", "版本与更新", default="1"),
+    EnvField("GT_UPDATE_REPO", "更新仓库（GitHub）", "版本与更新", default=version.DEFAULT_UPDATE_REPO),
+    EnvField("GT_UPDATE_CHANNEL", "更新通道（stable/prerelease）", "版本与更新", default="stable"),
 )
 
 EXTRA_KNOWN_KEYS = (
@@ -183,6 +187,12 @@ def validate_user_env(values: Mapping[str, object]) -> dict[str, str]:
                     raise ValueError("MQTT_BROKER_PORT 必须是 1-65535 的整数")
             elif number < 0 or (key == "API_TIMEOUT" and number <= 0):
                 raise ValueError(f"{key} 必须大于 0")
+        elif key == "GT_AUTO_UPDATE_CHECK" and value:
+            if value.lower() not in ("0", "1", "true", "false", "yes", "no", "on", "off"):
+                raise ValueError("GT_AUTO_UPDATE_CHECK 必须是 1/0 或 true/false")
+        elif key == "GT_UPDATE_CHANNEL" and value:
+            if value.lower() not in ("stable", "prerelease"):
+                raise ValueError("GT_UPDATE_CHANNEL 必须是 stable 或 prerelease")
         normalized[key] = value
     return normalized
 

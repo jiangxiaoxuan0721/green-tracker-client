@@ -12,13 +12,18 @@
 from __future__ import annotations
 
 import os
+import shutil
+import sys
 from typing import Optional
 
 from dotenv import load_dotenv
 
-# 软件命名：显示名 / 简称
+import version
+
+# 软件命名：显示名 / 简称 / 版本号
 APP_DISPLAY_NAME = "绿意追踪客户端软件"
 APP_SHORT_NAME = "GTClient"
+APP_VERSION = version.APP_VERSION
 
 CONFIG_DIR_ENV = "GREEN_TRACKER_CONFIG_DIR"
 CONFIG_DIRNAME = "gtclient"
@@ -122,8 +127,47 @@ COMMAND_POLICY_FILE_ENV = "GREEN_TRACKER_COMMAND_POLICY_FILE"
 
 
 def project_root() -> str:
-    """项目根目录（config.py 所在目录）。"""
+    """项目根目录（冻结态返回 PyInstaller 解包目录 `sys._MEIPASS`）。"""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return str(getattr(sys, "_MEIPASS"))
     return os.path.dirname(os.path.abspath(__file__))
+
+
+def ensure_user_config() -> str:
+    """确保用户配置目录及模板文件存在（已存在的文件绝不覆盖）。"""
+    cfg_dir = config_dir()
+    os.makedirs(cfg_dir, exist_ok=True)
+    root = project_root()
+    templates = (
+        (".env.example", ".env"),
+        (os.path.join("config", COMMAND_POLICY_FILENAME), COMMAND_POLICY_FILENAME),
+    )
+    for rel_src, rel_dst in templates:
+        src = os.path.join(root, rel_src)
+        dst = os.path.join(cfg_dir, rel_dst)
+        if not os.path.exists(dst) and os.path.exists(src):
+            shutil.copyfile(src, dst)
+    return cfg_dir
+
+
+# ============================================================
+# 自动升级（GitHub Releases）
+# ============================================================
+def update_repo() -> str:
+    """自动升级检查的 GitHub 仓库（owner/repo）。"""
+    return (os.getenv("GT_UPDATE_REPO") or version.DEFAULT_UPDATE_REPO).strip()
+
+
+def auto_update_check() -> bool:
+    """是否允许启动时自动检查更新。"""
+    raw = (os.getenv("GT_AUTO_UPDATE_CHECK") or "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def update_channel() -> str:
+    """更新通道：`stable` 或 `prerelease`。"""
+    raw = (os.getenv("GT_UPDATE_CHANNEL") or "stable").strip().lower()
+    return raw if raw in ("stable", "prerelease") else "stable"
 
 
 def command_policy_file() -> str:

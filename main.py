@@ -1,6 +1,13 @@
+import multiprocessing
+import os
+import sys
+
+from dotenv import load_dotenv
+
 # 先导入 config：它在导入期就把配置目录里的 .env 写进 os.environ，
 # 后面的 ui / api / device 模块才能读到正确的 API_BASE_URL、SECRET_KEY 等。
 import config  # noqa: F401
+import version
 
 # 原生崩溃（如段错误）时打印 Python 调用栈，便于定位 Qt 平台相关问题
 import faulthandler
@@ -25,7 +32,6 @@ from ui.main_window import MainWindow
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QStyleFactory
 from PyQt6.QtGui import QFont, QGuiApplication, QPalette, QColor
-import sys
 
 # 应用统一为浅色主题，与 ui 各页面的 COLORS 保持一致
 _LIGHT_PALETTE = {
@@ -61,6 +67,11 @@ def _apply_light_theme(app: QApplication) -> None:
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
+    if version.is_frozen():
+        cfg_dir = config.ensure_user_config()
+        load_dotenv(os.path.join(cfg_dir, ".env"))
+
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )

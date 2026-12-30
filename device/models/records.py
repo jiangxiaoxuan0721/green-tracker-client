@@ -1,11 +1,11 @@
 """数据记录模型（本地采集记录的数据结构）。"""
 
-from pydantic import BaseModel, Field
-from typing import Optional, Dict, Any
+from pydantic import BaseModel, Field, model_validator
+from typing import Optional, Dict, Any, Union
 from datetime import datetime
 import uuid
 
-from .data_types import DataType, DataSubType
+from .data_types import DataType, DataSubType, DataUnit, SUBTYPE_UNIT_MAP
 
 
 class LocalDataRecord(BaseModel):
@@ -15,6 +15,7 @@ class LocalDataRecord(BaseModel):
     data_type: DataType = Field(..., description="数据类型")
     data_subtype: DataSubType = Field(..., description="数据子类型")
     data_value: str = Field(..., description="数据值")
+    unit: Optional[Union[DataUnit, str]] = Field(None, description="数据单位")
     capture_time: datetime = Field(default_factory=datetime.now, description="采集时间")
     location_geom: Optional[str] = Field(None, description="位置几何信息（WKT格式）")
     altitude_m: Optional[float] = Field(None, description="采集高度（米）")
@@ -31,6 +32,12 @@ class LocalDataRecord(BaseModel):
     error_message: Optional[str] = Field(None, description="上传错误信息")
 
     model_config = {"from_attributes": True}
+
+    @model_validator(mode="after")
+    def _fill_default_unit(self) -> "LocalDataRecord":
+        if self.unit is None or (isinstance(self.unit, str) and not self.unit.strip()):
+            self.unit = SUBTYPE_UNIT_MAP.get(self.data_subtype)
+        return self
 
 
 class LocalFileRecord(BaseModel):

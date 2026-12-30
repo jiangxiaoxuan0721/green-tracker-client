@@ -50,9 +50,11 @@ def isolate_environment(tmp_path, monkeypatch):
     try:
         from ui.model_panel import ModelPanel
         from ui.collection_monitor import CollectionMonitorPage
+        from ui.main_window import MainWindow
 
         monkeypatch.setattr(ModelPanel, "AUTO_REFRESH", False)
         monkeypatch.setattr(CollectionMonitorPage, "AUTO_FETCH_CLOUD", False)
+        monkeypatch.setattr(MainWindow, "AUTO_CHECK_UPDATES", False)
     except Exception:  # pragma: no cover - 防御性
         pass
 

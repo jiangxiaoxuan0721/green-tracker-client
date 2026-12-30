@@ -1,12 +1,62 @@
-# 一键安装包
+# 一键安装包与独立应用打包
 
-绿意追踪客户端软件（简称 `GTClient`）的分发与安装。分发形态为**源码 + venv**：目标机需
-64 位 Python 3.10–3.12，首次安装时联网安装依赖。应用以源码和独立虚拟环境的形式安装。
+绿意追踪客户端软件（简称 `GTClient`）提供两种分发形态，均保留用户配置（`~/.config/gtclient` 或 `%APPDATA%\GTClient`）：
 
-软件名与简称的唯一来源在 `config.py`（`APP_DISPLAY_NAME` / `APP_SHORT_NAME`）；
-环境变量前缀 `GREEN_TRACKER_` 与数据目录 `green_tracker_data` 是线上在用的运行时约定，保持不变。
+1. **三端独立可执行应用（PyInstaller，免装 Python）**—— 通过 `packaging/app/` 与 GitHub Actions 自动构建并发布到 GitHub Releases。
+2. **源码 + venv 安装包** —— 目标机需 64 位 Python 3.10–3.12，通过 `packaging/build.sh` 构建。
 
-## 产物一览
+软件名与简称的唯一来源在 `config.py`（`APP_DISPLAY_NAME` / `APP_SHORT_NAME`），版本号唯一来源在 `version.py`（`APP_VERSION`）。
+
+## 独立应用产物（推荐）
+
+| 平台 | 产物 | 说明 |
+|---|---|---|
+| Windows | `GTClient-<ver>-windows-x64-setup.exe` | Inno Setup 安装向导（支持自选目录、快捷方式、升级不覆盖配置） |
+| Windows | `GTClient-<ver>-windows-x64.zip` | 免安装便携包（解压运行 `GTClient\GTClient.exe`） |
+| macOS | `GTClient-<ver>-macos-{arm64,x64}.dmg` | 拖入 Applications 安装 |
+| macOS | `GTClient-<ver>-macos-{arm64,x64}.zip` | `GTClient.app` 压缩包（用于自动替换升级） |
+| Linux | `GTClient-<ver>-linux-x86_64.AppImage` | 免安装单文件应用（支持自动升级） |
+| Linux | `GTClient-<ver>-linux-x86_64.tar.gz` | 独立目录压缩包 |
+
+### 本地构建独立应用
+
+```bash
+pip install -r packaging/app/requirements-build.txt
+
+# Linux
+./packaging/app/build_linux.sh
+
+# macOS（必须在 macOS 上执行）
+./packaging/app/build_macos.sh
+
+# Windows（PowerShell）
+.\packaging\app\build_windows.ps1
+```
+
+### GitHub Actions 自动发版
+
+推送 `v*` tag（如 `git tag v2026.1230 && git push origin v2026.1230`）或手动触发 `.github/workflows/release.yml`，会自动在 Windows / macOS（Apple Silicon & Intel）/ Ubuntu 上并行打包三端产物，生成统一 `SHA256SUMS.txt` 并发布到 GitHub Releases。
+
+### 自动升级配置（GitHub Releases）
+
+可在客户端「配置」页的「应用版本与更新」卡片手动点击「检查更新」，或在「版本与更新」环境变量中配置：
+
+- `GT_AUTO_UPDATE_CHECK`：启动时自动检查更新（`1` / `0`，默认 `1`）
+- `GT_UPDATE_REPO`：GitHub 更新仓库（默认 `jiangxiaoxuan0721/green-tracker-client`）
+- `GT_UPDATE_CHANNEL`：更新通道（`stable` / `prerelease`，默认 `stable`）
+
+### 独立应用卸载
+
+所有平台默认**保留**用户配置与采集数据：
+
+- **Windows 安装版（setup.exe）**：通过「设置 → 应用」或开始菜单中的「Uninstall GTClient」卸载；非静默卸载时会询问是否同步删除 `%APPDATA%\GTClient`（默认不删除，`green_tracker_data` 绝不会被自动删除）。
+- **Windows 便携版（.zip）**：在解压目录内执行 `.\uninstall.ps1`（可选 `-Purge` 删除配置、`-PurgeData` 删除采集数据、`-DryRun` 仅预览）。
+- **macOS**：双击 `.dmg` 中的 `Uninstall GTClient.command`，或运行 `packaging/app/uninstall_macos.sh`（支持 `--app`、`--purge`、`--purge-data`、`--dry-run`、`-y`）。
+- **Linux**：运行解压目录内的 `./uninstall.sh`（或 `packaging/app/uninstall_linux.sh`），支持 `--appimage <path>`、`--install-dir <dir>`、`--purge`、`--purge-data`、`--dry-run`、`-y`。
+
+---
+
+## 源码 + venv 产物一览
 
 | 平台 | 产物 | 安装方式 |
 |------|------|---------|

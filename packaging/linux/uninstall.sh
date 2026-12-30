@@ -17,6 +17,7 @@ while [[ $# -gt 0 ]]; do
         --prefix)           PREFIX="$2"; shift 2 ;;
         --bin-dir)          BIN_DIR="$2"; shift 2 ;;
         --applications-dir) APPLICATIONS_DIR="$2"; shift 2 ;;
+        --system)           SYSTEM=1; shift ;;
         --purge)            PURGE=1; shift ;;   # 连配置一起删（默认保留）
         -h|--help)          sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "未知参数: $1" >&2; exit 2 ;;

@@ -4,13 +4,21 @@
 import threading
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QLabel, QTableWidget, QTableWidgetItem,
-                               QHeaderView, QMessageBox, QCheckBox)
+                               QHeaderView, QMessageBox, QCheckBox,
+                               QAbstractItemView)
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QColor
 from device import scan_devices, get_device_state_manager, DeviceStatus
 
 
-from ui.theme import LEGACY_COLORS as COLORS, card_button_style
+from ui.theme import (
+    LEGACY_COLORS as COLORS,
+    PAGE_MARGINS,
+    PAGE_SPACING,
+    card_button_style,
+    card_meta_style,
+    page_title_style,
+)
 
 
 class ScanDevicesThread(QThread):
@@ -60,12 +68,14 @@ class DeviceAssignPage(QWidget):
     def init_ui(self):
         self.setObjectName("deviceAssignPage")
         layout = QVBoxLayout()
-        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setContentsMargins(*PAGE_MARGINS)
+        layout.setSpacing(PAGE_SPACING)
 
         # 标题栏
         title_layout = QHBoxLayout()
 
         self.page_title = QLabel(f"分配执行单元 - {self.session_name}")
+        self.page_title.setObjectName("pageTitle")
         title_layout.addWidget(self.page_title)
 
         title_layout.addStretch()
@@ -91,6 +101,7 @@ class DeviceAssignPage(QWidget):
 
         # 已分配统计
         self.assigned_label = QLabel("已分配执行单元: 0")
+        self.assigned_label.setObjectName("cardMeta")
         btn_bar.addWidget(self.assigned_label)
 
         layout.addLayout(btn_bar)
@@ -98,6 +109,9 @@ class DeviceAssignPage(QWidget):
         # 设备列表表格
         self.device_table = QTableWidget()
         self.device_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.device_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.device_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.device_table.setWordWrap(False)
         self.device_table.setColumnCount(6)
         self.device_table.setHorizontalHeaderLabels([
             "选择", "标识", "单元类型", "状态", "分配任务", "操作"
@@ -106,11 +120,20 @@ class DeviceAssignPage(QWidget):
         header = self.device_table.horizontalHeader()
         header.setStretchLastSection(False) # type: ignore
         header.setMinimumHeight(40) # type: ignore
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed) # type: ignore
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents) # type: ignore
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents) # type: ignore
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed) # type: ignore
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch) # type: ignore
-        header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents) # type: ignore
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed) # type: ignore
+        self.device_table.setColumnWidth(0, 64)
+        self.device_table.setColumnWidth(3, 88)
+        self.device_table.setColumnWidth(5, 128)
 
         self.device_table.setAlternatingRowColors(True)
-        self.device_table.verticalHeader().setDefaultSectionSize(36)
+        v_header = self.device_table.verticalHeader()
+        v_header.setVisible(False) # type: ignore
+        v_header.setDefaultSectionSize(48) # type: ignore
 
         layout.addWidget(self.device_table)
 
@@ -119,7 +142,7 @@ class DeviceAssignPage(QWidget):
         confirm_layout.addStretch()
 
         self.btn_confirm = QPushButton("确认分配")
-        self.btn_confirm.setFixedHeight(40)
+        self.btn_confirm.setFixedHeight(38)
         self.btn_confirm.setMinimumWidth(120)
         self.btn_confirm.clicked.connect(self.confirm_assignment)
         confirm_layout.addWidget(self.btn_confirm)
@@ -131,68 +154,35 @@ class DeviceAssignPage(QWidget):
     def _apply_styles(self):
         """按当前主题 token 生成全部局部样式（主题切换时可重复调用）。"""
         self.setStyleSheet("QWidget#deviceAssignPage { background: transparent; }")
-        self.page_title.setStyleSheet(
-            f"font-size: 20px; font-weight: 600; color: {COLORS['text_primary']};")
-        self.assigned_label.setStyleSheet(
-            f"font-size: 14px; color: {COLORS['text_secondary']};")
-        self.btn_scan.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: {COLORS['accent']};
-                color: {COLORS['text_on_accent']};
-                border: 2px solid {COLORS['accent']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['accent_hover']}; }}
-            QPushButton:disabled {{ background-color: {COLORS['border']}; }}
-        """)
-        self.btn_refresh.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                padding: 8px 16px;
-                background-color: {COLORS['card']};
-                color: {COLORS['text_primary']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['bg']}; border-color: {COLORS['accent']}; }}
-        """)
-        self.btn_confirm.setStyleSheet(f"""
-            QPushButton {{
-                font-size: 14px;
-                font-weight: 600;
-                padding: 10px 24px;
-                background-color: {COLORS['success']};
-                color: {COLORS['text_on_accent']};
-                border: 2px solid {COLORS['success']};
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{ background-color: {COLORS['success']}; }}
-        """)
+        self.page_title.setStyleSheet(page_title_style("pageTitle"))
+        self.assigned_label.setStyleSheet(card_meta_style("cardMeta"))
+        self.btn_scan.setStyleSheet(card_button_style("primary"))
+        self.btn_refresh.setStyleSheet(card_button_style("secondary"))
+        self.btn_confirm.setStyleSheet(card_button_style("success"))
         header = self.device_table.horizontalHeader()
         header.setStyleSheet( # type: ignore
             f"""QHeaderView::section {{
                 background-color: {COLORS['card']};
                 color: {COLORS['text_primary']};
-                font-size: 14px;
+                font-size: 13px;
                 font-weight: 600;
-                border: 2px solid {COLORS['border']};
-                padding: 8px;
+                border: none;
+                border-bottom: 1px solid {COLORS['border']};
+                border-right: 1px solid {COLORS['border']};
+                padding: 8px 6px;
             }}
         """)
 
         self.device_table.setStyleSheet(f"""
             QTableWidget {{
                 background-color: {COLORS['card']};
-                border: 2px solid {COLORS['border']};
-                border-radius: 4px;
+                border: 1px solid {COLORS['border']};
+                border-radius: 8px;
                 gridline-color: {COLORS['border']};
                 color: {COLORS['text_primary']};
             }}
             QTableWidget::item {{
-                padding: 8px;
-                color: {COLORS['text_primary']};
+                padding: 0px 6px;
             }}
             QTableWidget::item:alternate {{
                 background-color: {COLORS['bg']};
@@ -295,7 +285,9 @@ class DeviceAssignPage(QWidget):
         self.selected_devices = assigned_ips | (self.selected_devices & still_listed)
 
         for row, device in enumerate(all_devices):
-            # 选择框
+            self.device_table.setRowHeight(row, 48)
+
+            # 选择框（居中透明容器）
             checkbox = QCheckBox()
             checkbox.setChecked(device.ip in assigned_ips)
             # 已分配行保持可勾选（取消勾选 = 确认分配时取消分配）
@@ -304,17 +296,31 @@ class DeviceAssignPage(QWidget):
             checkbox.stateChanged.connect(
                 lambda state, ip=device.ip: self.on_checkbox_changed(ip, state)
             )
-            self.device_table.setCellWidget(row, 0, checkbox)
-            
+            check_wrap = QWidget()
+            check_wrap.setObjectName("cellCheckWrap")
+            check_wrap.setStyleSheet(
+                "QWidget#cellCheckWrap { background: transparent; border: none; }"
+            )
+            check_layout = QHBoxLayout(check_wrap)
+            check_layout.setContentsMargins(0, 0, 0, 0)
+            check_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            check_layout.addWidget(checkbox)
+            self.device_table.setCellWidget(row, 0, check_wrap)
+
             # 标识（IP 或虚拟单元 ID）
             display_id = device.ip
-            self.device_table.setItem(row, 1, QTableWidgetItem(display_id))
-            
+            id_item = QTableWidgetItem(display_id)
+            id_item.setToolTip(display_id)
+            self.device_table.setItem(row, 1, id_item)
+
             # 设备类型
-            self.device_table.setItem(row, 2, QTableWidgetItem(device.device_type))
-            
+            type_item = QTableWidgetItem(device.device_type)
+            type_item.setToolTip(device.device_type)
+            self.device_table.setItem(row, 2, type_item)
+
             # 状态
             status_item = QTableWidgetItem()
+            status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             if device.ip in assigned_ips:
                 status_item.setText("已分配")
                 status_item.setBackground(QColor(COLORS['accent']))
@@ -326,7 +332,7 @@ class DeviceAssignPage(QWidget):
             else:
                 status_item.setForeground(QColor(COLORS['text_primary']))
             self.device_table.setItem(row, 3, status_item)
-            
+
             # 分配任务
             if device.assigned_session_id:
                 self.device_table.setItem(row, 4, QTableWidgetItem(device.assigned_session_id))
@@ -338,19 +344,31 @@ class DeviceAssignPage(QWidget):
             # 操作：已分配的单元提供取消分配按钮（居中、留边距）
             if device.ip in assigned_ips:
                 unassign_btn = QPushButton("取消分配")
-                unassign_btn.setFixedHeight(26)
-                unassign_btn.setFixedWidth(88)
+                unassign_btn.setFixedHeight(30)
+                unassign_btn.setFixedWidth(92)
                 unassign_btn.setStyleSheet(card_button_style("danger"))
+                unassign_btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 unassign_btn.clicked.connect(
                     lambda checked=False, ip=device.ip: self.unassign_one(ip))
                 wrapper = QWidget()
+                wrapper.setObjectName("cellActionWrap")
+                wrapper.setStyleSheet(
+                    "QWidget#cellActionWrap { background: transparent; border: none; }"
+                )
                 wrapper_layout = QHBoxLayout(wrapper)
-                wrapper_layout.setContentsMargins(8, 2, 8, 2)
+                wrapper_layout.setContentsMargins(4, 4, 4, 4)
+                wrapper_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 wrapper_layout.addWidget(unassign_btn)
                 self.device_table.setCellWidget(row, 5, wrapper)
             else:
                 self.device_table.removeCellWidget(row, 5)
-        
+                empty_action = QTableWidgetItem("—")
+                empty_action.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                empty_action.setForeground(QColor(COLORS['text_secondary']))
+                self.device_table.setItem(row, 5, empty_action)
+
+        self.device_table.resizeColumnToContents(1)
+        self.device_table.resizeColumnToContents(2)
         # 更新统计标签
         self.assigned_label.setText(f"已分配执行单元: {len(assigned_ips)}")
     
