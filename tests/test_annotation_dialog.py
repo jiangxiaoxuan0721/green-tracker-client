@@ -116,3 +116,35 @@ def test_close_cancels_running_batch_worker(env, monkeypatch):
     release.set()
     dialog.close()
     assert not dialog.worker.isRunning()
+
+
+def test_batch_annotate_confirms_before_overwriting(env, monkeypatch):
+    """批量标注会覆盖已有标注（含手动）——执行前必须确认，拒绝则原样保留。"""
+    from types import SimpleNamespace
+    from PyQt6.QtWidgets import QMessageBox
+
+    import inference.engine as engine_module
+
+    _make_session_images(1)
+    image_path = str(Path(paths.images_dir(SESSION)) / "img0.png")
+    save_manual_annotation(SESSION, image_path, "纹枯病")
+
+    # 假装有活动模型（通过无模型拦截；批量 worker 不会被真正启动）
+    fake = SimpleNamespace(active={"arch": "vit_b16"}, loaded_models=lambda: [])
+    monkeypatch.setattr(engine_module, "_engine", fake)
+
+    asked = []
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No)
+
+    qapp, dialog = _open_dialog(env)
+    dialog.session_selector.setCurrentIndex(0)
+    dialog.refresh_table()
+    dialog.batch_annotate()
+
+    assert asked and "已有标注" in asked[0]
+    saved = json.loads(
+        Path(paths.inference_json(SESSION, "img0.png")).read_text(encoding="utf-8"))
+    assert saved["source"] == "manual"  # 拒绝 → 手动标注未被覆盖
+    dialog.close()

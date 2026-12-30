@@ -71,7 +71,8 @@ def _submit(path: str, saved: dict, raw_data_id: str) -> bool:
     return True
 
 
-def _run_inference(session_id: str, image_path: str, model_key, raw_data_id: str | None) -> dict | None:
+def _run_inference(session_id: str, image_path: str, model_key, raw_data_id: str | None,
+                  *, reuse_existing: bool = True) -> dict | None:
     engine = get_engine()
     if engine.active is None:
         return None
@@ -84,8 +85,9 @@ def _run_inference(session_id: str, image_path: str, model_key, raw_data_id: str
             # 内容变化（digest 不同）时旧 raw_data_id 属于旧内容，不沿用（与原 infer_and_report 语义一致）。
             if raw_data_id is None and saved.get("image_sha256") in (None, digest):
                 raw_data_id = saved.get("raw_data_id")
-            if saved.get("image_sha256") == digest:
-                # 同内容图片已有算法标注，直接复用并按需补报。
+            if reuse_existing and saved.get("image_sha256") == digest and "result" in saved:
+                # 采集/上传自动流程：同内容图片已有标注（含手动）→ 复用并按需补报。
+                # 显式标注动作（reuse_existing=False）不进此分支，总是重跑覆盖。
                 if raw_data_id:
                     _submit(path, saved, raw_data_id)
                 return saved
@@ -127,8 +129,13 @@ def infer_and_report(session_id: str, record: "LocalFileRecord", model_key=None)
 
 def save_algorithm_annotation(session_id: str, image_path: str,
                               model_key: tuple[str, str] | None = None) -> dict | None:
-    """为任意本地图片补跑算法标注，写入统一标注 JSON。"""
-    return _run_inference(session_id, image_path, model_key, None)
+    """显式算法标注：**总是重新推理并覆盖已有标注**（含手动标注）。
+
+    已绑定 raw_data_id 的图片覆盖后立即重新上报。「同内容复用旧结果」
+    只属于采集/上传自动流程（infer_and_report / report_image），显式
+    重标（批量标注、用此算法标注）必须真正重跑——换模型重标才有意义。
+    """
+    return _run_inference(session_id, image_path, model_key, None, reuse_existing=False)
 
 
 def save_manual_annotation(session_id: str, image_path: str, label: str,

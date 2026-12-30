@@ -912,3 +912,48 @@ def test_whole_onnx_archive_uses_selected_precision_and_manifest_metadata(platfo
     assert (directory / "model.onnx").read_bytes() == MODEL
     assert json.loads((directory / "config.json").read_text(encoding="utf-8"))["input"] == entry["input"]
     assert get_engine().load((ALGORITHM, "resnet50", "int8"))["precision"] == "int8"
+
+
+def test_explicit_annotation_overwrites_existing_results(platform):
+    """显式重标（save_algorithm_annotation）总是重新推理并覆盖，不复用旧结果。"""
+    _install()
+    engine = get_engine()
+    engine.load((ALGORITHM, "resnet50", "fp32"))
+    image = _capture_image()
+    first = infer_and_report(SESSION, image)
+    assert engine.stats()["total"] == 1
+
+    # 同内容图片：显式重标真的又跑了一次（复用旧结果时 total 不会增长）
+    second = save_algorithm_annotation(
+        SESSION, image.local_path, (ALGORITHM, "resnet50", "fp32"))
+    assert engine.stats()["total"] == 2
+    assert second["source"] == "algorithm"
+    assert annotation_state(SESSION, "capture.png") == "local"
+
+    # 采集自动流程仍复用：infer_and_report 对同内容不重跑
+    assert infer_and_report(SESSION, image) == second
+    assert engine.stats()["total"] == 2
+
+
+def test_explicit_annotation_overwrites_manual_and_rereports(platform):
+    _install()
+    engine = get_engine()
+    engine.load((ALGORITHM, "resnet50", "fp32"))
+    image = _capture_image()
+    infer_and_report(SESSION, image)
+    assert _run_upload()["success"] == 1  # 图片上传并上报 → reported
+    assert annotation_state(SESSION, "capture.png") == "reported"
+
+    # 手动标注覆盖算法结果并重新上报
+    save_manual_annotation(SESSION, image.local_path, "稻瘟病")
+    assert len(platform.reports) == 2
+
+    # 显式算法重标覆盖手动标注，并立即重新上报（raw_data_id 保留）
+    third = save_algorithm_annotation(
+        SESSION, image.local_path, (ALGORITHM, "resnet50", "fp32"))
+    assert third["source"] == "algorithm"
+    assert third["result"]["label"] == "red"
+    assert third["raw_data_id"] == "raw-test-id"
+    assert annotation_state(SESSION, "capture.png") == "reported"
+    assert len(platform.reports) == 3
+    assert platform.reports[-1][1]["result"]["label"] == "red"

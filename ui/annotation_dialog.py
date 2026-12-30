@@ -110,7 +110,7 @@ class AnnotationDialog(QDialog):
         buttons = QHBoxLayout()
         self.btn_rescan = QPushButton("刷新")
         self.btn_rescan.clicked.connect(self.refresh_table)
-        self.btn_batch = QPushButton("批量补跑标注")
+        self.btn_batch = QPushButton("批量标注")
         self.btn_batch.clicked.connect(self.batch_annotate)
         self.btn_manual = QPushButton("手动标注选中项")
         self.btn_manual.clicked.connect(self.manual_annotate)
@@ -191,13 +191,29 @@ class AnnotationDialog(QDialog):
         if not session:
             return
         if get_engine().active is None and self.model_selector.currentData() is None:
-            self.message.setText("未加载任何模型，无法批量补跑；可先在算法页加载模型，或使用手动标注。")
+            self.message.setText("未加载任何模型，无法批量标注；可先在算法页加载模型，或使用手动标注。")
             return
         model_key = self.model_selector.currentData()
         images = _images_in(session)
         if not images:
             self.message.setText("该会话没有图片")
             return
+        # 批量标注会重新推理并**覆盖已有标注**（含手动标注）——先确认防误触
+        existing = [img for img in images if annotation_state(session, img) != "missing"]
+        if existing:
+            manual_count = sum(
+                1 for img in existing
+                if (read_annotation(session, img) or {}).get("source") == "manual")
+            detail = f"（含手动标注 {manual_count} 张）" if manual_count else ""
+            answer = QMessageBox.question(
+                self, "覆盖已有标注",
+                f"该会话 {len(existing)} 张图片已有标注{detail}，"
+                f"批量标注将重新推理并覆盖它们，是否继续？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         self.btn_batch.setEnabled(False)
         self.message.setText("批量标注进行中…")
 
